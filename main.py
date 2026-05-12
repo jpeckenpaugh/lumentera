@@ -36,6 +36,7 @@ RAIN_CLOUD_FRAMES = 92
 FIREBALL_SPEED = 9.0
 FIREBALL_SIZE = 18
 ABILITY_COOLDOWN_FRAMES = FPS * 5
+ABILITY_DRAIN_FRAMES = 12
 PLAYER_SPEED = 5.0
 JUMP_SPEED = -18.75
 GRAVITY = 0.75
@@ -81,6 +82,7 @@ ENEMY_SPRITE_DIR = BASE_DIR / "assets/sprites/extractor_worker"
 RESTORATION_SPRITE_DIR = BASE_DIR / "assets/sprites/restoration"
 ENVIRONMENT_SPRITE_DIR = BASE_DIR / "assets/sprites/environment"
 NATURE_SPRITE_DIR = BASE_DIR / "assets/sprites/nature"
+HUD_SPRITE_DIR = BASE_DIR / "assets/sprites/hud"
 HEROES = [
     {
         "id": "mushroom",
@@ -245,6 +247,21 @@ def load_nature_sprites():
     tree_path = NATURE_SPRITE_DIR / "tree_of_life.png"
     if tree_path.exists():
         sprites["tree_of_life"] = trim_alpha(pygame.image.load(str(tree_path)).convert_alpha())
+    return sprites
+
+
+def load_hud_sprites():
+    sprite_specs = {
+        "disabled": "orb_disabled.png",
+        "bronze": "orb_bronze.png",
+        "silver": "orb_silver.png",
+        "gold": "orb_gold.png",
+    }
+    sprites = {}
+    for name, filename in sprite_specs.items():
+        sprite_path = HUD_SPRITE_DIR / filename
+        if sprite_path.exists():
+            sprites[name] = trim_alpha(pygame.image.load(str(sprite_path)).convert_alpha())
     return sprites
 
 
@@ -1631,7 +1648,74 @@ def draw_hud(surface, font, player):
     surface.blit(text, (20, 16))
 
 
-def draw_element_hud(surface, active_elements, ability_cooldowns=None):
+def draw_liquid_fill(surface, rect, color, fill_ratio, ticks):
+    if fill_ratio <= 0:
+        return
+    layer = pygame.Surface(rect.size, pygame.SRCALPHA)
+    center = (rect.width // 2, round(rect.height * 0.51))
+    radius = round(rect.width * 0.35)
+    max_liquid_height = radius * 2 * 0.34
+    liquid_height = max(1, round(max_liquid_height * fill_ratio))
+    fill_y = center[1] + radius - liquid_height
+    liquid_rect = pygame.Rect(center[0] - radius, fill_y, radius * 2, liquid_height + 2)
+    saved_clip = layer.get_clip()
+    layer.set_clip(liquid_rect)
+    pygame.draw.circle(layer, (*color, 220), center, radius)
+    layer.set_clip(saved_clip)
+
+    wave = pygame.Surface(rect.size, pygame.SRCALPHA)
+    wave_points = []
+    for i in range(17):
+        x = liquid_rect.left + round(i * liquid_rect.width / 16)
+        y = fill_y + round(math.sin(ticks * 0.006 + i * 0.72) * 2)
+        wave_points.append((x, y))
+    wave_points.extend([(liquid_rect.right, center[1] + radius + 2), (liquid_rect.left, center[1] + radius + 2)])
+    pygame.draw.polygon(wave, (*lerp_color(color, (255, 255, 255), 0.22), 190), wave_points)
+    mask = pygame.Surface(rect.size, pygame.SRCALPHA)
+    pygame.draw.circle(mask, (255, 255, 255, 255), center, radius)
+    wave.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    layer.blit(wave, (0, 0))
+    pygame.draw.ellipse(layer, (*lerp_color(color, (255, 255, 255), 0.55), 120), liquid_rect.inflate(-round(radius * 0.42), -max(1, liquid_height // 2)), 2)
+    surface.blit(layer, rect)
+
+
+def hud_charge_ratio(cooldown):
+    if cooldown <= 0:
+        return 1
+    elapsed = ABILITY_COOLDOWN_FRAMES - cooldown
+    if elapsed < ABILITY_DRAIN_FRAMES:
+        return max(0, 1 - elapsed / ABILITY_DRAIN_FRAMES)
+    refill_elapsed = elapsed - ABILITY_DRAIN_FRAMES
+    refill_frames = max(1, ABILITY_COOLDOWN_FRAMES - ABILITY_DRAIN_FRAMES)
+    return max(0, min(1, refill_elapsed / refill_frames))
+
+
+def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprites=None, ticks=0):
+    if hud_sprites and hud_sprites.get("disabled") and hud_sprites.get("bronze"):
+        orb_height = 54
+        gap = 10
+        frame_cache = {}
+        for frame_name in ("disabled", "bronze", "silver", "gold"):
+            sprite = hud_sprites.get(frame_name)
+            if sprite:
+                frame_cache[frame_name] = pygame.transform.smoothscale(
+                    sprite,
+                    (round(sprite.get_width() * orb_height / sprite.get_height()), orb_height),
+                )
+        orb_width = frame_cache["bronze"].get_width()
+        total_width = len(ELEMENTS) * orb_width + (len(ELEMENTS) - 1) * gap
+        start_x = SCREEN_WIDTH - total_width - 18
+        top = 9
+        for index, (element_id, color) in enumerate(ELEMENTS):
+            frame_name = "bronze" if element_id in active_elements else "disabled"
+            frame = frame_cache[frame_name]
+            rect = frame.get_rect(topleft=(start_x + index * (orb_width + gap), top))
+            if element_id in active_elements:
+                cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
+                draw_liquid_fill(surface, rect, color, hud_charge_ratio(cooldown), ticks)
+            surface.blit(frame, rect)
+        return
+
     radius = 15
     gap = 14
     total_width = len(ELEMENTS) * radius * 2 + (len(ELEMENTS) - 1) * gap
@@ -1642,18 +1726,15 @@ def draw_element_hud(surface, active_elements, ability_cooldowns=None):
         pygame.draw.circle(surface, (8, 8, 10), center, radius)
         if element_id in active_elements:
             cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
-            fill_ratio = 1 - cooldown / ABILITY_COOLDOWN_FRAMES
-            fill_ratio = max(0, min(1, fill_ratio))
+            fill_ratio = hud_charge_ratio(cooldown)
             if fill_ratio > 0:
                 diameter = radius * 2
                 fill_layer = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
                 pygame.draw.circle(fill_layer, color, (radius, radius), radius)
-                visible_height = max(1, round(diameter * fill_ratio))
+                visible_height = max(1, round(diameter * fill_ratio / 3))
                 source_rect = pygame.Rect(0, diameter - visible_height, diameter, visible_height)
                 surface.blit(fill_layer, (center[0] - radius, center[1] + radius - visible_height), source_rect)
-        pygame.draw.circle(surface, (255, 214, 69), center, radius, 3)
-        if element_id in active_elements and (not ability_cooldowns or ability_cooldowns.get(element_id, 0) == 0):
-            pygame.draw.circle(surface, (255, 245, 190), (center[0] - 5, center[1] - 6), 4)
+        pygame.draw.circle(surface, (184, 122, 60), center, radius, 3)
 
 
 def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None):
@@ -1717,6 +1798,7 @@ def main():
     restoration_sprites = load_restoration_sprites()
     environment_sprites = load_environment_sprites()
     nature_sprites = load_nature_sprites()
+    hud_sprites = load_hud_sprites()
     selected_hero = 0
     player_sprites = hero_sprites[selected_hero]
     game_state = "select"
@@ -1890,7 +1972,7 @@ def main():
             player.rect.y = saved_y
         if draw_overlay:
             draw_hud(target_surface, font, player)
-            draw_element_hud(target_surface, active_elements, ability_cooldowns)
+            draw_element_hud(target_surface, active_elements, ability_cooldowns, hud_sprites, ticks)
             for banner in banners:
                 banner.draw(target_surface, banner_font)
 
@@ -1964,7 +2046,7 @@ def main():
         screen.blit(top_layer, (0, round(-view_y)))
         screen.blit(bottom_layer, (0, round(UNDERGROUND_LAYER_Y - view_y)))
         draw_hud(screen, font, player)
-        draw_element_hud(screen, active_elements, ability_cooldowns)
+        draw_element_hud(screen, active_elements, ability_cooldowns, hud_sprites, ticks)
 
     running = True
     while running:

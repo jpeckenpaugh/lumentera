@@ -59,3 +59,4 @@ This folder currently includes only the sprite frames required by `main.py`:
 - `assets/sprites/restoration`
 - `assets/sprites/environment`
 - `assets/sprites/nature`
+- `assets/sprites/hud`

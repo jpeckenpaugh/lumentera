@@ -11,25 +11,48 @@ SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FPS = 60
 
-LEVEL_WIDTH = 3200
+LEVEL_WIDTH = 6400
 GROUND_Y = 610
+TRANSITION_FRAMES = 72
+UNDERGROUND_WIDTH = SCREEN_WIDTH
+UNDERGROUND_ROOM = pygame.Rect(70, 92, 1140, 518)
+UNDERGROUND_LAYER_Y = SCREEN_HEIGHT
 
 PLAYER_SIZE = (34, 44)
 PLAYER_BIG_SPRITE_SIZE = 128
 PLAYER_SMALL_SPRITE_SIZE = 96
 PLAYER_INVINCIBLE_FRAMES = FPS * 2
 PLAYER_SHRINK_FRAMES = 36
-TURTLE_GLIDE_FALL_SPEED = 3.2
-TURTLE_FLAP_FRAMES = 16
+DOUBLE_JUMP_POSE_FRAMES = 16
 MUSHROOM_POUND_SPEED = 22
 EARTHQUAKE_FRAMES = 32
-PLAYER_SPEED = 5.5
+DOUBLE_JUMP_SPEED = -16.5
+RAIN_CLOUD_FRAMES = 92
+FIREBALL_SPEED = 9.0
+FIREBALL_SIZE = 18
+ABILITY_COOLDOWN_FRAMES = FPS * 5
+PLAYER_SPEED = 5.0
 JUMP_SPEED = -18.75
 GRAVITY = 0.75
 MAX_FALL_SPEED = 18
 
 ENEMY_SIZE = (34, 30)
-ENEMY_SPEED = 1.5
+ENEMY_SPEED = 0.75
+ENEMY_SPRITE_SIZE = 72
+ENEMY_WALK_FRAME_MS = 150
+ENEMY_WALK_SEQUENCE = (0, 1, 0, 2)
+MINING_PIPE_SIZE = (95, 78)
+DEAD_MUSHROOM_SIZE = (58, 34)
+BABY_MUSHROOM_SIZE = (54, 48)
+BABY_MUSHROOM_GROUND_OFFSET = 5
+SPORE_SIZE = 22
+ELEMENTS = [
+    ("fire", (226, 64, 48)),
+    ("earth", (66, 176, 84)),
+    ("water", (58, 130, 232)),
+    ("air", (175, 232, 246)),
+]
+ELEMENT_STONE_SIZE = 34
 
 SKY_TOP = (86, 164, 224)
 SKY_BOTTOM = (184, 229, 242)
@@ -49,6 +72,8 @@ BANNER_BG = (255, 245, 190)
 BANNER_EDGE = (255, 108, 81)
 SAMPLE_RATE = 22050
 BASE_DIR = Path(__file__).resolve().parent
+ENEMY_SPRITE_DIR = BASE_DIR / "assets/sprites/extractor_worker"
+RESTORATION_SPRITE_DIR = BASE_DIR / "assets/sprites/restoration"
 HEROES = [
     {
         "id": "mushroom",
@@ -78,7 +103,7 @@ class SoundBank:
 
         self.sounds = {
             "jump": self.make_sequence([(520, 0.055), (760, 0.065)], 0.28),
-            "coin": self.make_sequence([(1040, 0.045), (1560, 0.08)], 0.34),
+            "spore": self.make_sequence([(1040, 0.045), (1560, 0.08)], 0.34),
             "enemy": self.make_sequence([(260, 0.07), (180, 0.08), (120, 0.07)], 0.36),
             "death": self.make_sequence([(420, 0.08), (300, 0.09), (190, 0.14)], 0.38),
             "complete": self.make_sequence([(620, 0.08), (780, 0.08), (930, 0.1), (1240, 0.16)], 0.34),
@@ -148,6 +173,41 @@ class PlayerSprites:
         return image
 
 
+def load_enemy_sprites():
+    frames = []
+    for filename in ("1_walk.png", "2_walk.png", "3_walk.png"):
+        frame_path = ENEMY_SPRITE_DIR / filename
+        if not frame_path.exists():
+            return []
+        image = pygame.image.load(str(frame_path)).convert_alpha()
+        frames.append(pygame.transform.smoothscale(image, (ENEMY_SPRITE_SIZE, ENEMY_SPRITE_SIZE)))
+    return frames
+
+
+def trim_alpha(image):
+    bounds = image.get_bounding_rect()
+    if bounds.width == 0 or bounds.height == 0:
+        return image
+    return image.subsurface(bounds).copy()
+
+
+def load_restoration_sprites():
+    sprite_specs = {
+        "dead": ("dead_mushroom.png", DEAD_MUSHROOM_SIZE),
+        "baby": ("baby_mushroom.png", BABY_MUSHROOM_SIZE),
+        "spore": ("spore_cluster.png", (SPORE_SIZE, SPORE_SIZE)),
+    }
+    sprites = {}
+    for name, (filename, size) in sprite_specs.items():
+        sprite_path = RESTORATION_SPRITE_DIR / filename
+        if not sprite_path.exists():
+            continue
+        image = pygame.image.load(str(sprite_path)).convert_alpha()
+        image = trim_alpha(image)
+        sprites[name] = pygame.transform.smoothscale(image, size)
+    return sprites
+
+
 def make_scenery():
     rng = random.Random(42)
     grass_blades = [(x, rng.randint(2, 9), rng.choice([-1, 0, 1])) for x in range(0, LEVEL_WIDTH, 11)]
@@ -197,6 +257,7 @@ class Player:
         self.facing = 1
         self.glide_timer = 0
         self.flap_timer = 0
+        self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
 
@@ -206,6 +267,7 @@ class Player:
         self.shrink_timer = 0
         self.glide_timer = 0
         self.flap_timer = 0
+        self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
 
@@ -243,19 +305,19 @@ class Player:
         if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
             self.vel.x = PLAYER_SPEED
             self.facing = 1
-        if (keys[pygame.K_SPACE] or keys[pygame.K_UP] or keys[pygame.K_w]) and self.on_ground:
+        if (keys[pygame.K_SPACE] or keys[pygame.K_w]) and self.on_ground:
             self.vel.y = JUMP_SPEED
             self.on_ground = False
+            self.double_jump_available = True
             sounds.play("jump")
 
         self.rect.x += round(self.vel.x)
         self.resolve_horizontal(platforms)
 
-        max_fall_speed = TURTLE_GLIDE_FALL_SPEED if self.glide_timer > 0 and self.vel.y > 0 else MAX_FALL_SPEED
         if self.ground_pounding:
             self.vel.y = MUSHROOM_POUND_SPEED
         else:
-            self.vel.y = min(self.vel.y + GRAVITY, max_fall_speed)
+            self.vel.y = min(self.vel.y + GRAVITY, MAX_FALL_SPEED)
         self.rect.y += round(self.vel.y)
         self.resolve_vertical(platforms)
 
@@ -283,6 +345,7 @@ class Player:
                     self.rect.bottom = platform.top
                     self.vel.y = 0
                     self.on_ground = True
+                    self.double_jump_available = True
                     self.glide_timer = 0
                     self.flap_timer = 0
                     if self.ground_pounding:
@@ -303,20 +366,17 @@ class Player:
             return "damaged"
         return self.die()
 
-    def try_glide(self, hero, sounds):
-        if hero["id"] != "turtle" or self.on_ground or self.death_timer > 0:
+    def try_double_jump(self, sounds):
+        if self.on_ground or self.death_timer > 0 or not self.double_jump_available:
             return False
-        if self.vel.y < 0:
-            self.vel.y *= 0.55
-        else:
-            self.vel.y = min(self.vel.y, TURTLE_GLIDE_FALL_SPEED * 0.65)
-        self.glide_timer = 32
-        self.flap_timer = TURTLE_FLAP_FRAMES
+        self.vel.y = DOUBLE_JUMP_SPEED
+        self.double_jump_available = False
+        self.flap_timer = DOUBLE_JUMP_POSE_FRAMES
         sounds.play("jump")
         return True
 
-    def try_ground_pound(self, hero, sounds):
-        if hero["id"] != "mushroom" or self.on_ground or self.death_timer > 0:
+    def try_ground_pound(self, sounds):
+        if self.on_ground or self.death_timer > 0:
             return False
         self.ground_pounding = True
         self.glide_timer = 0
@@ -364,7 +424,7 @@ class Player:
         if not self.on_ground:
             return "jump" if self.vel.y < 0 else "hurt"
         if abs(self.vel.x) > 0:
-            return ["run_1", "idle", "run_2", "idle"][(ticks // 95) % 4]
+            return ["run_1", "idle", "run_2", "idle"][(ticks // 150) % 4]
         return "idle"
 
     def draw(self, surface, camera_x, sprites, ticks, level_complete_timer):
@@ -388,7 +448,7 @@ class Player:
 
         if sprite:
             if self.flap_timer > 0 and self.death_timer == 0:
-                flap_scale = 1 + math.sin((1 - self.flap_timer / TURTLE_FLAP_FRAMES) * math.pi) * 0.12
+                flap_scale = 1 + math.sin((1 - self.flap_timer / DOUBLE_JUMP_POSE_FRAMES) * math.pi) * 0.12
                 sprite = pygame.transform.scale(sprite, (round(sprite.get_width() * flap_scale), round(sprite.get_height() * flap_scale)))
             if self.shrink_timer > 0:
                 scaled_size = max(1, round(PLAYER_BIG_SPRITE_SIZE * self.visual_scale()))
@@ -414,25 +474,39 @@ class Player:
 
 
 class Enemy:
-    def __init__(self, x, y, patrol_left, patrol_right):
+    def __init__(self, x, y, direction=-1):
         self.rect = pygame.Rect(x, y, *ENEMY_SIZE)
         self.start = pygame.Vector2(x, y)
-        self.patrol_left = patrol_left
-        self.patrol_right = patrol_right
-        self.direction = -1
+        self.start_direction = direction
+        self.direction = direction
         self.alive = True
         self.defeat_timer = 0
         self.stun_timer = 0
+        self.blast_timer = 0
+        self.blast_duration = 86
+        self.blast_vel = pygame.Vector2(0, 0)
+        self.blast_spin = 1
 
     def reset(self):
         self.rect.topleft = self.start
-        self.direction = -1
+        self.direction = self.start_direction
         self.alive = True
         self.defeat_timer = 0
         self.stun_timer = 0
+        self.blast_timer = 0
+        self.blast_vel.update(0, 0)
+        self.blast_spin = 1
 
-    def update(self, platforms):
+    def update(self, platforms, mining_pipes, left_bound=0, right_bound=LEVEL_WIDTH):
         if not self.alive:
+            return
+        if self.blast_timer > 0:
+            self.blast_timer -= 1
+            self.blast_vel.y += 0.45
+            self.rect.x += round(self.blast_vel.x)
+            self.rect.y += round(self.blast_vel.y)
+            if self.blast_timer == 0 or self.rect.top > SCREEN_HEIGHT + 120 or self.rect.right < -160 or self.rect.left > LEVEL_WIDTH + 160:
+                self.alive = False
             return
         if self.defeat_timer > 0:
             self.defeat_timer -= 1
@@ -444,8 +518,23 @@ class Enemy:
             return
 
         self.rect.x += round(ENEMY_SPEED * self.direction)
-        if self.rect.left <= self.patrol_left or self.rect.right >= self.patrol_right:
-            self.direction *= -1
+        if self.rect.left <= left_bound:
+            self.rect.left = left_bound
+            self.direction = 1
+        elif self.rect.right >= right_bound:
+            self.rect.right = right_bound
+            self.direction = -1
+
+        for pipe in mining_pipes:
+            if not self.rect.colliderect(pipe.rect):
+                continue
+            if self.direction > 0:
+                self.rect.right = pipe.rect.left
+                self.direction = -1
+            else:
+                self.rect.left = pipe.rect.right
+                self.direction = 1
+            break
 
         self.rect.y += 6
         for platform in platforms:
@@ -453,16 +542,69 @@ class Enemy:
                 self.rect.bottom = platform.top
                 break
 
-    def draw(self, surface, camera_x):
+    def draw(self, surface, camera_x, sprites=None, ticks=0):
         if not self.alive:
             return
         draw_rect = self.rect.move(-camera_x, 0)
+        if self.blast_timer > 0:
+            draw_shadow(surface, draw_rect.centerx, draw_rect.bottom, 26, 5)
+            if sprites:
+                enemy_sprite = sprites[0]
+                if self.direction > 0:
+                    enemy_sprite = pygame.transform.flip(enemy_sprite, True, False)
+                angle = self.blast_spin * (self.blast_duration - self.blast_timer) * 22
+                enemy_sprite = pygame.transform.rotate(enemy_sprite, angle)
+                sprite_rect = enemy_sprite.get_rect(center=(draw_rect.centerx, draw_rect.centery))
+                surface.blit(enemy_sprite, sprite_rect)
+                return
+            pygame.draw.ellipse(surface, ENEMY, draw_rect)
+            spoke_angle = self.blast_spin * (self.blast_duration - self.blast_timer) * 0.38
+            pygame.draw.line(
+                surface,
+                (255, 245, 190),
+                draw_rect.center,
+                (
+                    draw_rect.centerx + round(math.cos(spoke_angle) * 18),
+                    draw_rect.centery + round(math.sin(spoke_angle) * 18),
+                ),
+                3,
+            )
+            return
         if self.defeat_timer > 0:
             progress = 1 - self.defeat_timer / 28
             draw_rect = draw_rect.inflate(round(22 * progress), -round(20 * progress))
             draw_rect.bottom = self.rect.bottom
             pygame.draw.circle(surface, (255, 220, 90), (draw_rect.centerx, draw_rect.top - 8), round(6 + progress * 14), 2)
         draw_shadow(surface, draw_rect.centerx, draw_rect.bottom, 34, 7)
+
+        if sprites:
+            if self.stun_timer > 0 or self.defeat_timer > 0:
+                frame_index = 0
+            else:
+                sequence_index = (ticks // ENEMY_WALK_FRAME_MS) % len(ENEMY_WALK_SEQUENCE)
+                frame_index = ENEMY_WALK_SEQUENCE[sequence_index]
+            enemy_sprite = sprites[frame_index]
+            if self.direction > 0:
+                enemy_sprite = pygame.transform.flip(enemy_sprite, True, False)
+            if self.defeat_timer > 0:
+                squash = max(0.55, self.defeat_timer / 28)
+                enemy_sprite = pygame.transform.smoothscale(
+                    enemy_sprite,
+                    (round(ENEMY_SPRITE_SIZE * (1.1 - squash * 0.1)), round(ENEMY_SPRITE_SIZE * squash)),
+                )
+            sprite_rect = enemy_sprite.get_rect()
+            sprite_rect.centerx = draw_rect.centerx
+            sprite_rect.bottom = draw_rect.bottom + 8
+            surface.blit(enemy_sprite, sprite_rect)
+            if self.stun_timer > 0:
+                orbit = (self.stun_timer // 8) % 18
+                for i in range(3):
+                    angle = math.tau * i / 3 + orbit * 0.35
+                    x = sprite_rect.centerx + round(math.cos(angle) * 20)
+                    y = sprite_rect.top - 12 + round(math.sin(angle) * 5)
+                    pygame.draw.circle(surface, (255, 230, 86), (x, y), 4)
+            return
+
         pygame.draw.ellipse(surface, ENEMY, draw_rect)
         pygame.draw.arc(surface, (134, 103, 192), draw_rect.inflate(-6, -7), math.pi, math.tau, 3)
         eye_x = draw_rect.centerx + 7 * self.direction
@@ -479,10 +621,131 @@ class Enemy:
     def defeat(self):
         if self.defeat_timer == 0:
             self.defeat_timer = 28
+            self.stun_timer = 0
+
+    def blast_away(self, direction):
+        if self.alive and self.defeat_timer == 0 and self.blast_timer == 0:
+            direction = 1 if direction >= 0 else -1
+            self.direction = direction
+            self.blast_timer = self.blast_duration
+            self.blast_vel.update(5.6 * direction, -13.2)
+            self.blast_spin = -direction
+            self.stun_timer = 0
 
     def stun(self, frames):
-        if self.alive and self.defeat_timer == 0:
+        if self.alive and self.defeat_timer == 0 and self.blast_timer == 0:
             self.stun_timer = max(self.stun_timer, frames)
+
+
+class MiningPipe:
+    def __init__(self, x, bottom):
+        self.rect = pygame.Rect(x, bottom - MINING_PIPE_SIZE[1], *MINING_PIPE_SIZE)
+
+    def draw(self, surface, camera_x):
+        draw_rect = self.rect.move(-camera_x, 0)
+        if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
+            return
+
+        draw_shadow(surface, draw_rect.centerx, draw_rect.bottom, draw_rect.width + 18, 8)
+        pipe_color = (43, 52, 57)
+        pipe_mid = (62, 72, 76)
+        pipe_dark = (18, 23, 26)
+        pipe_light = (108, 118, 112)
+        rust = (149, 75, 38)
+
+        body = pygame.Rect(draw_rect.x + 7, draw_rect.y + 13, draw_rect.width - 14, draw_rect.height - 13)
+        pygame.draw.rect(surface, pipe_dark, body, border_radius=6)
+        pygame.draw.rect(surface, pipe_color, body.inflate(-6, -6), border_radius=4)
+
+        top_lip = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, 18)
+        pygame.draw.rect(surface, pipe_mid, top_lip, border_radius=6)
+        pygame.draw.rect(surface, pipe_dark, top_lip, 3, border_radius=6)
+        pygame.draw.line(surface, pipe_light, (top_lip.left + 7, top_lip.top + 4), (top_lip.right - 7, top_lip.top + 4), 2)
+
+        lower_band = pygame.Rect(body.x + 4, draw_rect.bottom - 18, body.width - 8, 12)
+        pygame.draw.rect(surface, pipe_dark, lower_band, border_radius=3)
+        pygame.draw.line(surface, pipe_light, (lower_band.left + 6, lower_band.top + 3), (lower_band.right - 6, lower_band.top + 3), 1)
+
+        for seam_y in (draw_rect.y + 28, draw_rect.y + 49):
+            pygame.draw.line(surface, pipe_dark, (body.left + 6, seam_y), (body.right - 6, seam_y), 2)
+
+        valve_center = (draw_rect.centerx, draw_rect.y + 39)
+        pygame.draw.circle(surface, rust, valve_center, 11)
+        pygame.draw.circle(surface, pipe_dark, valve_center, 11, 2)
+        pygame.draw.line(surface, pipe_dark, (valve_center[0] - 10, valve_center[1]), (valve_center[0] + 10, valve_center[1]), 3)
+        pygame.draw.line(surface, pipe_dark, (valve_center[0], valve_center[1] - 10), (valve_center[0], valve_center[1] + 10), 3)
+
+        spout = pygame.Rect(draw_rect.right - 25, draw_rect.y + 17, 22, 13)
+        pygame.draw.rect(surface, pipe_dark, spout, border_radius=3)
+        pygame.draw.rect(surface, pipe_mid, spout.inflate(-4, -4), border_radius=2)
+
+
+class CeilingPipe:
+    def __init__(self, x, top):
+        self.rect = pygame.Rect(x, top, *MINING_PIPE_SIZE)
+
+    def draw(self, surface, camera_x):
+        draw_rect = self.rect.move(-camera_x, 0)
+        if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
+            return
+
+        pipe_color = (43, 52, 57)
+        pipe_mid = (62, 72, 76)
+        pipe_dark = (18, 23, 26)
+        pipe_light = (108, 118, 112)
+        rust = (149, 75, 38)
+
+        body = pygame.Rect(draw_rect.x + 7, draw_rect.y, draw_rect.width - 14, draw_rect.height - 13)
+        pygame.draw.rect(surface, pipe_dark, body, border_radius=6)
+        pygame.draw.rect(surface, pipe_color, body.inflate(-6, -6), border_radius=4)
+
+        lip = pygame.Rect(draw_rect.x, draw_rect.bottom - 18, draw_rect.width, 18)
+        pygame.draw.rect(surface, pipe_mid, lip, border_radius=6)
+        pygame.draw.rect(surface, pipe_dark, lip, 3, border_radius=6)
+        pygame.draw.line(surface, pipe_light, (lip.left + 7, lip.top + 4), (lip.right - 7, lip.top + 4), 2)
+
+        for seam_y in (draw_rect.y + 18, draw_rect.y + 40):
+            pygame.draw.line(surface, pipe_dark, (body.left + 6, seam_y), (body.right - 6, seam_y), 2)
+
+        valve_center = (draw_rect.centerx, draw_rect.y + 32)
+        pygame.draw.circle(surface, rust, valve_center, 10)
+        pygame.draw.circle(surface, pipe_dark, valve_center, 10, 2)
+        pygame.draw.line(surface, pipe_dark, (valve_center[0] - 9, valve_center[1]), (valve_center[0] + 9, valve_center[1]), 3)
+        pygame.draw.line(surface, pipe_dark, (valve_center[0], valve_center[1] - 9), (valve_center[0], valve_center[1] + 9), 3)
+
+
+class WallPipe:
+    def __init__(self, right, bottom):
+        self.rect = pygame.Rect(right - 118, bottom - 132, 118, 132)
+
+    def draw(self, surface, camera_x):
+        draw_rect = self.rect.move(-camera_x, 0)
+        if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
+            return
+
+        pipe_color = (43, 52, 57)
+        pipe_mid = (62, 72, 76)
+        pipe_dark = (18, 23, 26)
+        pipe_light = (108, 118, 112)
+        rust = (149, 75, 38)
+
+        body = pygame.Rect(draw_rect.x, draw_rect.y + 10, draw_rect.width, draw_rect.height - 20)
+        pygame.draw.rect(surface, pipe_dark, body, border_radius=6)
+        pygame.draw.rect(surface, pipe_color, body.inflate(-6, -6), border_radius=4)
+
+        lip = pygame.Rect(draw_rect.left, draw_rect.y, 24, draw_rect.height)
+        pygame.draw.rect(surface, pipe_mid, lip, border_radius=6)
+        pygame.draw.rect(surface, pipe_dark, lip, 3, border_radius=6)
+        pygame.draw.line(surface, pipe_light, (lip.left + 5, lip.top + 7), (lip.left + 5, lip.bottom - 7), 2)
+
+        for seam_x in (draw_rect.x + 40, draw_rect.x + 76):
+            pygame.draw.line(surface, pipe_dark, (seam_x, body.top + 6), (seam_x, body.bottom - 6), 2)
+
+        valve_center = (draw_rect.x + 58, draw_rect.centery)
+        pygame.draw.circle(surface, rust, valve_center, 10)
+        pygame.draw.circle(surface, pipe_dark, valve_center, 10, 2)
+        pygame.draw.line(surface, pipe_dark, (valve_center[0] - 9, valve_center[1]), (valve_center[0] + 9, valve_center[1]), 3)
+        pygame.draw.line(surface, pipe_dark, (valve_center[0], valve_center[1] - 9), (valve_center[0], valve_center[1] + 9), 3)
 
 
 class Coin:
@@ -506,6 +769,324 @@ class Coin:
         pygame.draw.circle(surface, COIN, draw_rect.center, 11)
         pygame.draw.circle(surface, (244, 170, 38), draw_rect.center, 11, 3)
         pygame.draw.circle(surface, (255, 246, 150), (draw_rect.centerx - 4, draw_rect.centery - 4), 4)
+
+
+class DeadMushroom:
+    def __init__(self, x, bottom):
+        self.rect = pygame.Rect(x, bottom - DEAD_MUSHROOM_SIZE[1], *DEAD_MUSHROOM_SIZE)
+        self.state = "idle"
+        self.melt_timer = 0
+
+    def reset(self):
+        self.state = "idle"
+        self.melt_timer = 0
+
+    def can_rejuvenate(self, player):
+        trigger_rect = self.rect.inflate(10, 8)
+        return self.state == "idle" and player.death_timer == 0 and player.rect.colliderect(trigger_rect)
+
+    def rejuvenate(self):
+        self.state = "melting"
+        self.melt_timer = 46
+        return BabyMushroom(self.rect.centerx, self.rect.bottom)
+
+    def update(self):
+        if self.state != "melting":
+            return
+        self.melt_timer -= 1
+        if self.melt_timer <= 0:
+            self.state = "spent"
+
+    def draw(self, surface, camera_x, sprites):
+        if self.state == "spent":
+            return
+        draw_rect = self.rect.move(-camera_x, 0)
+        if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
+            return
+        draw_shadow(surface, draw_rect.centerx, draw_rect.bottom, draw_rect.width, 7)
+        sprite = sprites.get("dead") if sprites else None
+        if sprite:
+            melt_progress = 0
+            if self.state == "melting":
+                melt_progress = 1 - self.melt_timer / 46
+            height_scale = max(0.12, 1 - melt_progress * 0.86)
+            width_scale = 1 + math.sin(melt_progress * math.pi) * 0.18
+            alpha = round(255 * (1 - melt_progress * 0.55))
+            dead_sprite = pygame.transform.smoothscale(
+                sprite,
+                (max(1, round(DEAD_MUSHROOM_SIZE[0] * width_scale)), max(1, round(DEAD_MUSHROOM_SIZE[1] * height_scale))),
+            )
+            dead_sprite.set_alpha(alpha)
+            sprite_rect = dead_sprite.get_rect()
+            sprite_rect.centerx = draw_rect.centerx
+            sprite_rect.bottom = draw_rect.bottom + round(melt_progress * 6)
+            surface.blit(dead_sprite, sprite_rect)
+            return
+        pygame.draw.ellipse(surface, (130, 94, 70), draw_rect)
+        pygame.draw.line(surface, (78, 52, 43), draw_rect.midleft, draw_rect.midright, 3)
+
+
+class BabyMushroom:
+    def __init__(self, x, bottom):
+        self.pos = pygame.Vector2(x, bottom)
+        self.timer = 0
+        self.spores_released = False
+
+    def update(self):
+        self.timer += 1
+
+    def ready_to_release_spores(self):
+        return not self.spores_released and self.timer >= 34
+
+    def release_spores(self):
+        self.spores_released = True
+        spore_count = 2 + ((round(self.pos.x) // 7) % 2)
+        spores = []
+        center_offset = (spore_count - 1) / 2
+        for i in range(spore_count):
+            angle = -math.pi / 2 + (i - center_offset) * 0.34
+            speed = 1.45 + (i % 2) * 0.24
+            spores.append(
+                Spore(
+                    self.pos.x + (i - center_offset) * 5,
+                    self.pos.y - BABY_MUSHROOM_SIZE[1] + 12,
+                    math.cos(angle) * speed,
+                    math.sin(angle) * speed,
+                )
+            )
+        return spores
+
+    def draw(self, surface, camera_x, sprites):
+        sprite = sprites.get("baby") if sprites else None
+        growth = min(1, self.timer / 48)
+        growth = 1 - (1 - growth) ** 3
+        wobble = math.sin(min(1, self.timer / 48) * math.pi) * 0.08
+        scale_x = 0.18 + growth * 0.82 + wobble
+        scale_y = 0.12 + growth * 0.88
+        draw_bottom = round(self.pos.y + BABY_MUSHROOM_GROUND_OFFSET)
+        if sprite:
+            width = max(1, round(BABY_MUSHROOM_SIZE[0] * scale_x))
+            height = max(1, round(BABY_MUSHROOM_SIZE[1] * scale_y))
+            baby_sprite = pygame.transform.smoothscale(sprite, (width, height))
+            draw_rect = baby_sprite.get_rect()
+            draw_rect.centerx = round(self.pos.x - camera_x)
+            draw_rect.bottom = draw_bottom
+            surface.blit(baby_sprite, draw_rect)
+            return
+        fallback_rect = pygame.Rect(0, 0, 24, 28)
+        fallback_rect.centerx = round(self.pos.x - camera_x)
+        fallback_rect.width = max(1, round(fallback_rect.width * scale_x))
+        fallback_rect.height = max(1, round(fallback_rect.height * scale_y))
+        fallback_rect.bottom = draw_bottom
+        pygame.draw.ellipse(surface, (232, 116, 54), fallback_rect.inflate(8, -8))
+        pygame.draw.rect(surface, (250, 220, 150), fallback_rect.inflate(-8, 0), border_radius=5)
+
+
+class Spore:
+    def __init__(self, x, y, vx, vy):
+        self.pos = pygame.Vector2(x, y)
+        self.vel = pygame.Vector2(vx, vy)
+        self.rect = pygame.Rect(0, 0, SPORE_SIZE, SPORE_SIZE)
+        self.rect.center = (round(x), round(y))
+        self.timer = 0
+        self.duration = 76
+        self.done = False
+
+    def update(self):
+        if self.done:
+            return
+        self.timer += 1
+        self.vel.y -= 0.012
+        self.vel.x *= 0.992
+        self.pos += self.vel
+        self.rect.center = (round(self.pos.x), round(self.pos.y))
+        self.done = self.timer >= self.duration
+
+    def draw(self, surface, camera_x, sprites):
+        if self.done:
+            return
+        sprite = sprites.get("spore") if sprites else None
+        bob = math.sin(self.timer * 0.18) * 2
+        fade = max(0, 1 - self.timer / self.duration)
+        if sprite:
+            sprite = sprite.copy()
+            sprite.set_alpha(round(255 * fade))
+            draw_rect = sprite.get_rect(center=(round(self.pos.x - camera_x), round(self.pos.y + bob)))
+            surface.blit(sprite, draw_rect)
+            return
+        color = (255, 242, 160)
+        pygame.draw.circle(surface, color, (round(self.pos.x - camera_x), round(self.pos.y + bob)), max(1, round(5 * fade)))
+
+
+class AirGust:
+    def __init__(self, x, y):
+        self.pos = pygame.Vector2(x, y)
+        self.timer = 28
+        self.duration = 28
+        self.done = False
+
+    def update(self):
+        self.timer -= 1
+        self.pos.y += 0.3
+        self.done = self.timer <= 0
+
+    def draw(self, surface, camera_x):
+        progress = 1 - self.timer / self.duration
+        alpha = max(0, self.timer / self.duration)
+        center_x = round(self.pos.x - camera_x)
+        center_y = round(self.pos.y)
+        for i in range(3):
+            width = round(24 + progress * 32 + i * 9)
+            height = round(8 + i * 3)
+            rect = pygame.Rect(0, 0, width, height)
+            rect.center = (center_x, center_y + i * 5)
+            color = (235, 250, 255, round(155 * alpha))
+            gust = pygame.Surface(rect.size, pygame.SRCALPHA)
+            pygame.draw.ellipse(gust, color, gust.get_rect(), 2)
+            surface.blit(gust, rect)
+
+
+class RainCloud:
+    def __init__(self, x, y, rain_bottom):
+        self.pos = pygame.Vector2(x, y)
+        self.rain_bottom = rain_bottom
+        self.timer = RAIN_CLOUD_FRAMES
+        self.duration = RAIN_CLOUD_FRAMES
+        self.done = False
+
+    def update(self):
+        self.timer -= 1
+        self.done = self.timer <= 0
+
+    def draw(self, surface, camera_x):
+        alpha = max(0, min(1, self.timer / 22, (self.duration - self.timer) / 14 if self.timer > self.duration - 14 else 1))
+        x = round(self.pos.x - camera_x)
+        y = round(self.pos.y)
+        cloud_alpha = round(220 * alpha)
+        cloud = pygame.Surface((112, 74), pygame.SRCALPHA)
+        for cx, cy, radius in ((26, 36, 18), (49, 27, 25), (75, 37, 20), (52, 45, 29)):
+            pygame.draw.circle(cloud, (235, 242, 246, cloud_alpha), (cx, cy), radius)
+        surface.blit(cloud, (x - 56, y - 42))
+
+        rain_alpha = round(190 * alpha)
+        rain_top = y + 22
+        rain_bottom = min(round(self.rain_bottom), SCREEN_HEIGHT + 20)
+        for i, rx in enumerate((-28, -10, 8, 26)):
+            sway = math.sin((self.timer + i * 8) * 0.18) * 3
+            line_x = round(x + rx + sway)
+            pygame.draw.line(surface, (78, 155, 235, rain_alpha), (line_x, rain_top), (line_x - 8, rain_bottom), 3)
+
+
+class FirePop:
+    def __init__(self, x, y):
+        self.pos = pygame.Vector2(x, y)
+        self.timer = 18
+        self.duration = 18
+        self.done = False
+
+    def update(self):
+        self.timer -= 1
+        self.done = self.timer <= 0
+
+    def draw(self, surface, camera_x):
+        progress = 1 - self.timer / self.duration
+        alpha = max(0, round(210 * self.timer / self.duration))
+        center = (round(self.pos.x - camera_x), round(self.pos.y))
+        radius = round(7 + progress * 26)
+        pop = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
+        pop_center = (pop.get_width() // 2, pop.get_height() // 2)
+        pygame.draw.circle(pop, (255, 136, 48, alpha), pop_center, radius, 4)
+        pygame.draw.circle(pop, (255, 222, 96, round(alpha * 0.65)), pop_center, max(2, round(radius * 0.38)))
+        for i in range(6):
+            angle = math.tau * i / 6 + progress * 0.9
+            start = (
+                pop_center[0] + round(math.cos(angle) * radius * 0.35),
+                pop_center[1] + round(math.sin(angle) * radius * 0.35),
+            )
+            end = (
+                pop_center[0] + round(math.cos(angle) * radius * 0.9),
+                pop_center[1] + round(math.sin(angle) * radius * 0.9),
+            )
+            pygame.draw.line(pop, (255, 238, 156, alpha), start, end, 2)
+        surface.blit(pop, pop.get_rect(center=center))
+
+
+class Fireball:
+    def __init__(self, x, y, direction):
+        self.pos = pygame.Vector2(x, y)
+        self.vel = pygame.Vector2(FIREBALL_SPEED * direction, 0)
+        self.rect = pygame.Rect(0, 0, FIREBALL_SIZE, FIREBALL_SIZE)
+        self.rect.center = (round(x), round(y))
+        self.timer = 150
+        self.done = False
+
+    def update(self, blockers, enemies, effects, fire_pops):
+        if self.done:
+            return
+        self.timer -= 1
+        self.pos += self.vel
+        self.rect.center = (round(self.pos.x), round(self.pos.y))
+        if self.timer <= 0:
+            self.done = True
+            return
+        for blocker in blockers:
+            if self.rect.colliderect(blocker):
+                fire_pops.append(FirePop(self.rect.centerx, self.rect.centery))
+                self.done = True
+                return
+        for enemy in enemies:
+            if enemy.alive and enemy.defeat_timer == 0 and enemy.blast_timer == 0 and self.rect.colliderect(enemy.rect):
+                enemy.blast_away(1 if self.vel.x >= 0 else -1)
+                fire_pops.append(FirePop(enemy.rect.centerx, enemy.rect.centery))
+                effects.append(BurstEffect(enemy.rect.centerx, enemy.rect.centery, (255, 108, 81), 8))
+                self.done = True
+                return
+
+    def draw(self, surface, camera_x):
+        draw_x = round(self.pos.x - camera_x)
+        draw_y = round(self.pos.y)
+        glow_radius = FIREBALL_SIZE + 8
+        glow = pygame.Surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (255, 112, 42, 80), (glow_radius, glow_radius), glow_radius)
+        surface.blit(glow, (draw_x - glow_radius, draw_y - glow_radius))
+        pygame.draw.circle(surface, (255, 92, 42, 185), (draw_x, draw_y), FIREBALL_SIZE // 2)
+        pygame.draw.circle(surface, (255, 214, 92, 145), (draw_x - 3, draw_y - 3), FIREBALL_SIZE // 3)
+
+
+class ElementStone:
+    def __init__(self, element_id, color, center):
+        self.element_id = element_id
+        self.color = color
+        self.rect = pygame.Rect(0, 0, ELEMENT_STONE_SIZE, ELEMENT_STONE_SIZE)
+        self.rect.center = center
+        self.collected = False
+
+    def reset(self, element_id=None, color=None):
+        if element_id and color:
+            self.element_id = element_id
+            self.color = color
+        self.collected = False
+
+    def update(self, player, active_elements):
+        if self.collected or not self.rect.colliderect(player.rect):
+            return False
+        self.collected = True
+        active_elements.add(self.element_id)
+        return True
+
+    def draw(self, surface, camera_x, ticks):
+        if self.collected:
+            return
+        draw_rect = self.rect.move(-camera_x, 0)
+        pulse = 1 + math.sin(ticks * 0.006) * 0.08
+        radius = round((ELEMENT_STONE_SIZE // 2) * pulse)
+        glow_radius = radius + 8
+        glow = pygame.Surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (*self.color, 75), (glow_radius, glow_radius), glow_radius)
+        surface.blit(glow, (draw_rect.centerx - glow_radius, draw_rect.centery - glow_radius))
+        pygame.draw.circle(surface, self.color, draw_rect.center, radius)
+        pygame.draw.circle(surface, (255, 232, 128), draw_rect.center, radius, 3)
+        pygame.draw.circle(surface, (255, 255, 245), (draw_rect.centerx - 5, draw_rect.centery - 6), max(2, radius // 4))
 
 
 class BurstEffect:
@@ -574,56 +1155,100 @@ class Banner:
 def make_level():
     platforms = [
         pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, 110),
-        pygame.Rect(260, 470, 150, 24),
-        pygame.Rect(560, 360, 160, 24),
-        pygame.Rect(860, 450, 170, 24),
-        pygame.Rect(1200, 320, 180, 24),
-        pygame.Rect(1530, 490, 150, 24),
-        pygame.Rect(1850, 390, 170, 24),
-        pygame.Rect(2180, 280, 190, 24),
-        pygame.Rect(2520, 450, 150, 24),
-        pygame.Rect(2820, 360, 140, 24),
+        pygame.Rect(500, 470, 120, 24),
+        pygame.Rect(1110, 360, 210, 24),
+        pygame.Rect(1810, 450, 135, 24),
+        pygame.Rect(2380, 320, 250, 24),
+        pygame.Rect(3090, 490, 115, 24),
+        pygame.Rect(3670, 390, 185, 24),
+        pygame.Rect(4380, 280, 230, 24),
+        pygame.Rect(5030, 450, 145, 24),
+        pygame.Rect(5650, 360, 175, 24),
     ]
 
-    coins = [
-        Coin(315, 430),
-        Coin(605, 320),
-        Coin(665, 320),
-        Coin(910, 410),
-        Coin(1260, 280),
-        Coin(1600, 450),
-        Coin(1905, 350),
-        Coin(2240, 240),
-        Coin(2300, 240),
-        Coin(2575, 410),
-        Coin(2875, 320),
-        Coin(3060, 565),
+    dead_mushrooms = [
+        DeadMushroom(330, GROUND_Y),
+        DeadMushroom(1260, GROUND_Y),
+        DeadMushroom(2220, GROUND_Y),
+        DeadMushroom(3360, GROUND_Y),
+        DeadMushroom(4580, GROUND_Y),
+        DeadMushroom(5940, GROUND_Y),
+    ]
+
+    mining_pipes = [
+        MiningPipe(780, GROUND_Y),
+        MiningPipe(1680, GROUND_Y),
+        MiningPipe(2860, GROUND_Y),
+        MiningPipe(4220, GROUND_Y),
+        MiningPipe(5480, GROUND_Y),
     ]
 
     enemies = [
-        Enemy(470, 560, 440, 720),
-        Enemy(1030, 560, 980, 1240),
-        Enemy(1720, 560, 1660, 1960),
-        Enemy(2450, 560, 2380, 2680),
+        Enemy(940, 560, -1),
+        Enemy(2060, 560, -1),
+        Enemy(3440, 560, -1),
+        Enemy(4900, 560, -1),
     ]
 
-    goal = pygame.Rect(3110, 440, 28, 170)
-    return platforms, coins, enemies, goal
+    goal = pygame.Rect(6220, 440, 28, 170)
+    return platforms, dead_mushrooms, enemies, mining_pipes, goal
 
 
-def reset_world(player, coins, enemies):
+def make_underground_room():
+    room = UNDERGROUND_ROOM
+    platforms = [
+        pygame.Rect(0, 0, UNDERGROUND_WIDTH, room.top),
+        pygame.Rect(0, room.bottom, UNDERGROUND_WIDTH, SCREEN_HEIGHT - room.bottom),
+        pygame.Rect(0, room.top, room.left, room.height),
+        pygame.Rect(room.right, room.top, UNDERGROUND_WIDTH - room.right, room.height),
+    ]
+    entry_pipe = CeilingPipe(room.left + 105, room.top)
+    exit_pipe = WallPipe(room.right, room.bottom)
+    enemies = [
+        Enemy(room.left + 360, room.bottom - ENEMY_SIZE[1], -1),
+        Enemy(room.left + 700, room.bottom - ENEMY_SIZE[1], 1),
+    ]
+    spawn = (entry_pipe.rect.centerx - PLAYER_SIZE[0] // 2, entry_pipe.rect.bottom + 2)
+    return platforms, enemies, entry_pipe, exit_pipe, spawn
+
+
+def reset_world(player, dead_mushrooms, enemies):
     player.reset_position()
-    for coin in coins:
-        coin.reset()
+    for mushroom in dead_mushrooms:
+        mushroom.reset()
     for enemy in enemies:
         enemy.reset()
+
+
+def reset_enemies(enemies):
+    for enemy in enemies:
+        enemy.reset()
+
+
+def player_is_on_pipe(player, pipe):
+    inner_left = pipe.rect.left + pipe.rect.width * 0.25
+    inner_right = pipe.rect.right - pipe.rect.width * 0.25
+    horizontal_overlap = inner_left <= player.rect.centerx <= inner_right
+    vertical_contact = abs(player.rect.bottom - pipe.rect.top) <= 3
+    return player.on_ground and horizontal_overlap and vertical_contact
+
+
+def player_is_under_pipe(player, pipe):
+    horizontal_overlap = player.rect.right > pipe.rect.left + 8 and player.rect.left < pipe.rect.right - 8
+    return player.on_ground and horizontal_overlap and player.rect.top > pipe.rect.bottom
+
+
+def player_is_entering_wall_pipe(player, pipe):
+    vertical_overlap = player.rect.bottom > pipe.rect.top + 8 and player.rect.top < pipe.rect.bottom - 8
+    horizontal_contact = player.rect.right >= pipe.rect.left - 4 and player.rect.left < pipe.rect.right
+    return player.on_ground and vertical_overlap and horizontal_contact
 
 
 def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds):
     if player.death_timer > 0:
         return
     for enemy in enemies:
-        if not enemy.alive or enemy.defeat_timer > 0 or not player.rect.colliderect(enemy.rect):
+        if not enemy.alive or enemy.defeat_timer > 0 or enemy.blast_timer > 0 or not player.rect.colliderect(enemy.rect):
             continue
 
         was_above = previous_player_rect.bottom <= enemy.rect.top + 10
@@ -701,6 +1326,27 @@ def draw_background(surface, camera_x, scenery):
         draw_cloud(surface, round(x), cloud["y"], cloud["scale"])
 
 
+def draw_dirt_fill(surface, rect):
+    pygame.draw.rect(surface, DIRT, rect)
+    for y in range(rect.top + 7, rect.bottom, 16):
+        pygame.draw.line(surface, (112, 70, 43), (rect.left, y), (rect.right, y), 1)
+    for x in range(rect.left + 16, rect.right, 58):
+        pygame.draw.circle(surface, (103, 66, 45), (x, rect.top + ((x * 11) % max(1, rect.height))), 2)
+
+
+def draw_underground_room(surface):
+    draw_dirt_fill(surface, surface.get_rect())
+    room = UNDERGROUND_ROOM
+    chamber = room.inflate(-6, -6)
+    pygame.draw.rect(surface, (78, 54, 42), chamber, border_radius=10)
+    pygame.draw.rect(surface, (99, 66, 46), chamber, 5, border_radius=10)
+    floor = pygame.Rect(room.left, room.bottom - 20, room.width, 20)
+    pygame.draw.rect(surface, (116, 74, 48), floor)
+    pygame.draw.line(surface, (151, 98, 58), (floor.left, floor.top + 2), (floor.right, floor.top + 2), 3)
+    for x in range(floor.left + 18, floor.right, 46):
+        pygame.draw.circle(surface, (82, 51, 35), (x, floor.top + 11), 3)
+
+
 def draw_cloud(surface, x, y, scale):
     pieces = [(-32, 8, 21), (0, 0, 30), (34, 8, 23), (64, 14, 16)]
     for dx, dy, radius in pieces:
@@ -727,9 +1373,34 @@ def draw_goal(surface, goal, camera_x):
 
 def draw_hud(surface, font, player):
     size_label = "Big" if player.health > 1 else "Small"
-    label = f"Coins: {player.coins}   Lives: {player.lives}   Size: {size_label}   Laps: {player.finished_laps}"
+    label = f"Spores: {player.coins}   Lives: {player.lives}   Size: {size_label}   Laps: {player.finished_laps}"
     text = font.render(label, True, TEXT)
     surface.blit(text, (20, 16))
+
+
+def draw_element_hud(surface, active_elements, ability_cooldowns=None):
+    radius = 15
+    gap = 14
+    total_width = len(ELEMENTS) * radius * 2 + (len(ELEMENTS) - 1) * gap
+    start_x = SCREEN_WIDTH - total_width - 22
+    y = 31
+    for index, (element_id, color) in enumerate(ELEMENTS):
+        center = (start_x + radius + index * (radius * 2 + gap), y)
+        pygame.draw.circle(surface, (8, 8, 10), center, radius)
+        if element_id in active_elements:
+            cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
+            fill_ratio = 1 - cooldown / ABILITY_COOLDOWN_FRAMES
+            fill_ratio = max(0, min(1, fill_ratio))
+            if fill_ratio > 0:
+                diameter = radius * 2
+                fill_layer = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
+                pygame.draw.circle(fill_layer, color, (radius, radius), radius)
+                visible_height = max(1, round(diameter * fill_ratio))
+                source_rect = pygame.Rect(0, diameter - visible_height, diameter, visible_height)
+                surface.blit(fill_layer, (center[0] - radius, center[1] + radius - visible_height), source_rect)
+        pygame.draw.circle(surface, (255, 214, 69), center, radius, 3)
+        if element_id in active_elements and (not ability_cooldowns or ability_cooldowns.get(element_id, 0) == 0):
+            pygame.draw.circle(surface, (255, 245, 190), (center[0] - 5, center[1] - 6), 4)
 
 
 def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, message=None):
@@ -789,23 +1460,245 @@ def main():
     title_font = pygame.font.Font(None, 66)
     sounds = SoundBank()
     hero_sprites = [PlayerSprites(hero) for hero in HEROES]
+    enemy_sprites = load_enemy_sprites()
+    restoration_sprites = load_restoration_sprites()
     selected_hero = 0
     player_sprites = hero_sprites[selected_hero]
     game_state = "select"
     select_message = None
 
-    platforms, coins, enemies, goal = make_level()
+    platforms, dead_mushrooms, enemies, mining_pipes, goal = make_level()
+    underground_platforms, underground_enemies, underground_entry_pipe, underground_exit_pipe, underground_spawn = make_underground_room()
+    surface_entry_pipe = mining_pipes[1]
+    surface_exit_pipe = mining_pipes[2]
+    surface_return_spawn = (
+        surface_exit_pipe.rect.centerx - PLAYER_SIZE[0] // 2,
+        surface_exit_pipe.rect.top - PLAYER_SIZE[1],
+    )
+    surface_colliders = platforms + [pipe.rect for pipe in mining_pipes]
+    underground_colliders = underground_platforms + [underground_exit_pipe.rect]
     scenery = make_scenery()
     player = Player(70, GROUND_Y - PLAYER_SIZE[1])
     camera_x = 0
     shake_timer = 0
     effects = []
     banners = []
+    baby_mushrooms = []
+    spores = []
+    air_gusts = []
+    rain_clouds = []
+    fireballs = []
+    fire_pops = []
+    active_elements = set()
+    ability_cooldowns = {element_id: 0 for element_id, _ in ELEMENTS}
+    element_stone = None
     level_complete_timer = 0
+    area = "surface"
+    transition_from = None
+    transition_target = None
+    transition_timer = 0
+    transition_switched = False
+    transition_surface_camera_x = 0
+    transition_direction = "down"
+    transition_start_player_x = 0
+
+    def place_player(position):
+        player.rect.topleft = (round(position[0]), round(position[1]))
+        player.vel.update(0, 0)
+        player.on_ground = False
+        player.ground_pounding = False
+        player.glide_timer = 0
+        player.flap_timer = 0
+        player.double_jump_available = True
+
+    def clamp_surface_camera(target_x):
+        return max(0, min(target_x - SCREEN_WIDTH // 2, LEVEL_WIDTH - SCREEN_WIDTH))
+
+    def spawn_missing_element_stone():
+        nonlocal element_stone
+        remaining = [(element_id, color) for element_id, color in ELEMENTS if element_id not in active_elements]
+        if not remaining:
+            element_stone = None
+            return
+        element_id, color = random.choice(remaining)
+        element_stone = ElementStone(element_id, color, UNDERGROUND_ROOM.center)
+
+    def reset_ability_cooldowns():
+        for element_id, _ in ELEMENTS:
+            ability_cooldowns[element_id] = 0
+
+    def tick_ability_cooldowns():
+        for element_id in ability_cooldowns:
+            ability_cooldowns[element_id] = max(0, ability_cooldowns[element_id] - 1)
+
+    def ability_ready(element_id):
+        return element_id in active_elements and ability_cooldowns[element_id] == 0
+
+    def use_ability(element_id):
+        ability_cooldowns[element_id] = ABILITY_COOLDOWN_FRAMES
+
+    def draw_player_at(surface, camera, position, clip_rect=None, force_idle=False):
+        saved_rect = player.rect.copy()
+        saved_vel_x = player.vel.x
+        saved_clip = surface.get_clip()
+        if clip_rect:
+            surface.set_clip(clip_rect)
+        player.rect.topleft = (round(position[0]), round(position[1]))
+        if force_idle:
+            player.vel.x = 0
+        player.draw(surface, camera, player_sprites, ticks, level_complete_timer)
+        player.rect = saved_rect
+        player.vel.x = saved_vel_x
+        if clip_rect:
+            surface.set_clip(saved_clip)
+
+    def draw_transition_pipe_cover(target_surface, pipe, camera=0):
+        pipe.draw(target_surface, camera)
+
+    def begin_transition(target):
+        nonlocal transition_from, transition_target, transition_timer, transition_switched, game_state
+        nonlocal transition_surface_camera_x, transition_direction, transition_start_player_x, camera_x
+        transition_from = area
+        transition_target = target
+        transition_timer = 0
+        transition_switched = False
+        transition_direction = "down" if target == "underground" else "up"
+        transition_start_player_x = player.rect.x
+        air_gusts.clear()
+        rain_clouds.clear()
+        fireballs.clear()
+        fire_pops.clear()
+        if target == "surface":
+            transition_surface_camera_x = clamp_surface_camera(surface_exit_pipe.rect.centerx)
+            camera_x = transition_surface_camera_x
+        else:
+            transition_surface_camera_x = camera_x
+            spawn_missing_element_stone()
+        game_state = "transition"
+
+    def render_area(target_surface, render_area, render_camera_x, draw_active_player=True, player_y_offset=0, draw_overlay=True):
+        if render_area == "surface":
+            draw_background(target_surface, render_camera_x, scenery)
+            for platform in platforms:
+                draw_platform(target_surface, platform, render_camera_x, scenery)
+            for pipe in mining_pipes:
+                pipe.draw(target_surface, render_camera_x)
+            for dead_mushroom in dead_mushrooms:
+                dead_mushroom.draw(target_surface, render_camera_x, restoration_sprites)
+            for baby_mushroom in baby_mushrooms:
+                baby_mushroom.draw(target_surface, render_camera_x, restoration_sprites)
+            for spore in spores:
+                spore.draw(target_surface, render_camera_x, restoration_sprites)
+            for enemy in enemies:
+                enemy.draw(target_surface, render_camera_x, enemy_sprites, ticks)
+            draw_goal(target_surface, goal, render_camera_x)
+        else:
+            draw_underground_room(target_surface)
+            if element_stone:
+                element_stone.draw(target_surface, 0, ticks)
+            underground_entry_pipe.draw(target_surface, 0)
+            underground_exit_pipe.draw(target_surface, 0)
+            for enemy in underground_enemies:
+                enemy.draw(target_surface, 0, enemy_sprites, ticks)
+
+        for effect in effects:
+            effect.draw(target_surface, render_camera_x if render_area == "surface" else 0)
+        ability_camera = render_camera_x if render_area == "surface" else 0
+        for fireball in fireballs:
+            fireball.draw(target_surface, ability_camera)
+        for fire_pop in fire_pops:
+            fire_pop.draw(target_surface, ability_camera)
+        for rain_cloud in rain_clouds:
+            rain_cloud.draw(target_surface, ability_camera)
+        for air_gust in air_gusts:
+            air_gust.draw(target_surface, ability_camera)
+        if draw_active_player:
+            saved_y = player.rect.y
+            player.rect.y += round(player_y_offset)
+            player.draw(target_surface, render_camera_x if render_area == "surface" else 0, player_sprites, ticks, level_complete_timer)
+            player.rect.y = saved_y
+        if draw_overlay:
+            draw_hud(target_surface, font, player)
+            draw_element_hud(target_surface, active_elements, ability_cooldowns)
+            for banner in banners:
+                banner.draw(target_surface, banner_font)
+
+    def render_stacked_transition(progress):
+        top_layer = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        bottom_layer = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        render_area(top_layer, "surface", transition_surface_camera_x, False, 0, False)
+        render_area(bottom_layer, "underground", 0, False, 0, False)
+
+        if transition_direction == "down":
+            center_progress = min(1, progress / 0.22)
+            sink = min(1, max(0, (progress - 0.18) / 0.32))
+            emerge = max(0, (progress - 0.58) / 0.42)
+            if progress < 0.45:
+                target_x = surface_entry_pipe.rect.centerx - PLAYER_SIZE[0] // 2
+                centered_x = transition_start_player_x + (target_x - transition_start_player_x) * (1 - (1 - center_progress) ** 3)
+                draw_player_at(
+                    top_layer,
+                    transition_surface_camera_x,
+                    (
+                        centered_x,
+                        surface_entry_pipe.rect.top - PLAYER_SIZE[1] + sink * (PLAYER_SIZE[1] + 18),
+                    ),
+                    None,
+                    True,
+                )
+                draw_transition_pipe_cover(top_layer, surface_entry_pipe, transition_surface_camera_x)
+            if emerge > 0:
+                draw_player_at(
+                    bottom_layer,
+                    0,
+                    (
+                        underground_entry_pipe.rect.centerx - PLAYER_SIZE[0] // 2,
+                        underground_entry_pipe.rect.bottom - PLAYER_SIZE[1] + emerge * 46,
+                    ),
+                    pygame.Rect(0, underground_entry_pipe.rect.bottom, SCREEN_WIDTH, SCREEN_HEIGHT - underground_entry_pipe.rect.bottom),
+                    True,
+                )
+                draw_transition_pipe_cover(bottom_layer, underground_entry_pipe, 0)
+            view_y = progress * UNDERGROUND_LAYER_Y
+        else:
+            suck = min(1, progress / 0.38)
+            emerge = max(0, (progress - 0.58) / 0.42)
+            if progress < 0.48:
+                draw_player_at(
+                    bottom_layer,
+                    0,
+                    (
+                        underground_exit_pipe.rect.left - PLAYER_SIZE[0] + suck * (PLAYER_SIZE[0] + 24),
+                        UNDERGROUND_ROOM.bottom - PLAYER_SIZE[1],
+                    ),
+                    None,
+                    True,
+                )
+                draw_transition_pipe_cover(bottom_layer, underground_exit_pipe, 0)
+            if emerge > 0:
+                draw_player_at(
+                    top_layer,
+                    transition_surface_camera_x,
+                    (
+                        surface_exit_pipe.rect.centerx - PLAYER_SIZE[0] // 2,
+                        surface_exit_pipe.rect.top - emerge * PLAYER_SIZE[1],
+                    ),
+                    None,
+                    True,
+                )
+                draw_transition_pipe_cover(top_layer, surface_exit_pipe, transition_surface_camera_x)
+            view_y = (1 - progress) * UNDERGROUND_LAYER_Y
+
+        screen.fill((0, 0, 0))
+        screen.blit(top_layer, (0, round(-view_y)))
+        screen.blit(bottom_layer, (0, round(UNDERGROUND_LAYER_Y - view_y)))
+        draw_hud(screen, font, player)
+        draw_element_hud(screen, active_elements, ability_cooldowns)
 
     running = True
     while running:
         ticks = pygame.time.get_ticks()
+        tick_ability_cooldowns()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
@@ -825,27 +1718,69 @@ def main():
                         player_sprites = hero_sprites[selected_hero]
                         player.coins = 0
                         player.lives = 3
-                        player.finished_laps = 0
-                        reset_world(player, coins, enemies)
+                        reset_world(player, dead_mushrooms, enemies)
+                        reset_enemies(underground_enemies)
                         effects.clear()
+                        baby_mushrooms.clear()
+                        spores.clear()
+                        air_gusts.clear()
+                        rain_clouds.clear()
+                        fireballs.clear()
+                        fire_pops.clear()
+                        reset_ability_cooldowns()
+                        element_stone = None
                         banners = [Banner("LEVEL START", 110)]
                         level_complete_timer = 0
+                        camera_x = 0
+                        shake_timer = 0
+                        area = "surface"
                         game_state = "play"
                         select_message = None
                 elif event.key == pygame.K_r:
                     player.coins = 0
                     player.lives = 3
                     player.finished_laps = 0
-                    reset_world(player, coins, enemies)
+                    reset_world(player, dead_mushrooms, enemies)
+                    reset_enemies(underground_enemies)
                     effects.clear()
+                    baby_mushrooms.clear()
+                    spores.clear()
+                    air_gusts.clear()
+                    rain_clouds.clear()
+                    fireballs.clear()
+                    fire_pops.clear()
+                    active_elements.clear()
+                    reset_ability_cooldowns()
+                    element_stone = None
                     banners = [Banner("LEVEL START", 110)]
                     level_complete_timer = 0
                     shake_timer = 0
-                elif event.key in (pygame.K_SPACE, pygame.K_UP, pygame.K_w):
-                    if player.try_ground_pound(HEROES[selected_hero], sounds):
-                        effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (255, 214, 69), 7))
-                    elif player.try_glide(HEROES[selected_hero], sounds):
-                        effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (238, 248, 255), 5))
+                    area = "surface"
+                    camera_x = 0
+                elif event.key == pygame.K_DOWN and game_state == "play" and level_complete_timer == 0:
+                    if area == "surface" and player_is_on_pipe(player, surface_entry_pipe):
+                        begin_transition("underground")
+                    elif ability_ready("earth") and player.try_ground_pound(sounds):
+                        use_ability("earth")
+                        effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (78, 155, 74), 8))
+                elif event.key in (pygame.K_RIGHT, pygame.K_d) and game_state == "play" and level_complete_timer == 0 and area == "underground":
+                    if player_is_entering_wall_pipe(player, underground_exit_pipe):
+                        begin_transition("surface")
+                elif event.key in (pygame.K_SPACE, pygame.K_w) and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("air") and player.try_double_jump(sounds):
+                        use_ability("air")
+                        air_gusts.append(AirGust(player.rect.centerx, player.rect.bottom + 4))
+                elif event.key == pygame.K_UP and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("water"):
+                        use_ability("water")
+                        rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
+                        rain_clouds.append(RainCloud(player.rect.centerx, player.rect.top - 104, rain_bottom))
+                        sounds.play("spore")
+                elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("fire"):
+                        use_ability("fire")
+                        fireballs.append(Fireball(player.rect.centerx + player.facing * 26, player.rect.centery, player.facing))
+                        sounds.play("enemy")
 
         if game_state == "select":
             draw_character_select(screen, scenery, hero_sprites, selected_hero, title_font, font, ticks, select_message)
@@ -853,10 +1788,52 @@ def main():
             clock.tick(FPS)
             continue
 
+        if game_state == "transition":
+            transition_timer += 1
+            progress = min(1, transition_timer / TRANSITION_FRAMES)
+            if not transition_switched and transition_timer >= TRANSITION_FRAMES // 2:
+                transition_switched = True
+                effects.clear()
+                air_gusts.clear()
+                rain_clouds.clear()
+                fireballs.clear()
+                fire_pops.clear()
+                player.death_timer = 0
+                if transition_target == "underground":
+                    reset_enemies(underground_enemies)
+
+            render_stacked_transition(progress)
+            pygame.display.flip()
+            clock.tick(FPS)
+            if transition_timer >= TRANSITION_FRAMES:
+                area = transition_target
+                if area == "underground":
+                    place_player(underground_spawn)
+                    player.vel.y = 4
+                    camera_x = 0
+                else:
+                    place_player(surface_return_spawn)
+                    camera_x = transition_surface_camera_x
+                game_state = "play"
+                transition_from = None
+                transition_target = None
+            continue
+
         keys = pygame.key.get_pressed()
+        if (
+            game_state == "play"
+            and area == "underground"
+            and level_complete_timer == 0
+            and (keys[pygame.K_RIGHT] or keys[pygame.K_d])
+            and player_is_entering_wall_pipe(player, underground_exit_pipe)
+        ):
+            begin_transition("surface")
+            continue
+
+        active_colliders = surface_colliders if area == "surface" else underground_colliders
         previous_death_timer = player.death_timer
         if level_complete_timer == 0:
-            previous_player_rect = player.update(keys, platforms, sounds)
+            previous_player_rect = player.update(keys, active_colliders, sounds)
         else:
             previous_player_rect = player.rect.copy()
 
@@ -867,29 +1844,75 @@ def main():
                 player.coins = 0
                 player.lives = 3
                 player.finished_laps = 0
-                reset_world(player, coins, enemies)
+                reset_world(player, dead_mushrooms, enemies)
+                reset_enemies(underground_enemies)
                 effects.clear()
+                baby_mushrooms.clear()
+                spores.clear()
+                air_gusts.clear()
+                rain_clouds.clear()
+                fireballs.clear()
+                fire_pops.clear()
+                active_elements.clear()
+                reset_ability_cooldowns()
+                element_stone = None
                 banners.clear()
                 level_complete_timer = 0
                 shake_timer = 0
+                area = "surface"
                 select_message = "GAME OVER"
                 game_state = "select"
                 continue
             banners.append(Banner("TRY AGAIN", 80))
 
-        for enemy in enemies:
-            enemy.update(platforms)
-        handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds)
+        if area == "surface":
+            for enemy in enemies:
+                enemy.update(platforms, mining_pipes)
+            handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds)
 
-        for coin in coins:
-            coin.update(ticks)
-            if not coin.collected and player.rect.colliderect(coin.rect):
-                coin.collected = True
-                player.coins += 1
-                effects.append(BurstEffect(coin.rect.centerx, coin.rect.centery, COIN, 9))
-                sounds.play("coin")
+            for dead_mushroom in dead_mushrooms:
+                if dead_mushroom.can_rejuvenate(player):
+                    baby_mushrooms.append(dead_mushroom.rejuvenate())
+                    effects.append(BurstEffect(dead_mushroom.rect.centerx, dead_mushroom.rect.centery, (255, 214, 69), 12))
+                    sounds.play("spore")
+                dead_mushroom.update()
 
-        if level_complete_timer == 0 and player.rect.colliderect(goal):
+            for baby_mushroom in baby_mushrooms:
+                baby_mushroom.update()
+                if baby_mushroom.ready_to_release_spores():
+                    released_spores = baby_mushroom.release_spores()
+                    player.coins += len(released_spores)
+                    spores.extend(released_spores)
+
+            for spore in spores:
+                spore.update()
+            spores = [spore for spore in spores if not spore.done]
+        else:
+            for enemy in underground_enemies:
+                enemy.update(underground_platforms, [underground_exit_pipe], UNDERGROUND_ROOM.left, UNDERGROUND_ROOM.right)
+            handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds)
+            if element_stone and element_stone.update(player, active_elements):
+                effects.append(BurstEffect(element_stone.rect.centerx, element_stone.rect.centery, element_stone.color, 14))
+                sounds.play("spore")
+
+        active_enemies = enemies if area == "surface" else underground_enemies
+        for fireball in fireballs:
+            fireball.update(active_colliders, active_enemies, effects, fire_pops)
+        fireballs = [fireball for fireball in fireballs if not fireball.done]
+
+        for fire_pop in fire_pops:
+            fire_pop.update()
+        fire_pops = [fire_pop for fire_pop in fire_pops if not fire_pop.done]
+
+        for rain_cloud in rain_clouds:
+            rain_cloud.update()
+        rain_clouds = [rain_cloud for rain_cloud in rain_clouds if not rain_cloud.done]
+
+        for air_gust in air_gusts:
+            air_gust.update()
+        air_gusts = [air_gust for air_gust in air_gusts if not air_gust.done]
+
+        if area == "surface" and level_complete_timer == 0 and player.rect.colliderect(goal):
             player.finished_laps += 1
             level_complete_timer = 96
             banners.append(Banner("LEVEL COMPLETE", 96))
@@ -899,17 +1922,31 @@ def main():
         if level_complete_timer > 0:
             level_complete_timer -= 1
             if level_complete_timer == 0:
-                reset_world(player, coins, enemies)
+                reset_world(player, dead_mushrooms, enemies)
+                reset_enemies(underground_enemies)
                 effects.clear()
-                banners.append(Banner("LEVEL START", 100))
+                baby_mushrooms.clear()
+                spores.clear()
+                air_gusts.clear()
+                rain_clouds.clear()
+                fireballs.clear()
+                fire_pops.clear()
+                element_stone = None
+                banners.clear()
+                select_message = "ROUND COMPLETE"
+                game_state = "select"
+                camera_x = 0
                 shake_timer = 0
+                area = "surface"
+                continue
 
         if player.pound_impact:
             player.pound_impact = False
             shake_timer = EARTHQUAKE_FRAMES
             sounds.play("enemy")
             effects.append(BurstEffect(player.rect.centerx, player.rect.bottom, (255, 214, 69), 14))
-            for enemy in enemies:
+            active_enemies = enemies if area == "surface" else underground_enemies
+            for enemy in active_enemies:
                 enemy.stun(random.randint(FPS * 2, FPS * 4))
 
         for effect in effects:
@@ -920,9 +1957,12 @@ def main():
             banner.update()
         banners = [banner for banner in banners if not banner.done]
 
-        target_camera = player.rect.centerx - SCREEN_WIDTH // 2
-        camera_x += (target_camera - camera_x) * 0.12
-        camera_x = max(0, min(camera_x, LEVEL_WIDTH - SCREEN_WIDTH))
+        if area == "surface":
+            target_camera = player.rect.centerx - SCREEN_WIDTH // 2
+            camera_x += (target_camera - camera_x) * 0.12
+            camera_x = max(0, min(camera_x, LEVEL_WIDTH - SCREEN_WIDTH))
+        else:
+            camera_x = 0
         shake_x = 0
         if shake_timer > 0:
             shake_timer -= 1
@@ -930,21 +1970,7 @@ def main():
             shake_x = round(math.sin(shake_timer * 1.9) * strength)
 
         render_camera_x = camera_x - shake_x
-        draw_background(screen, render_camera_x, scenery)
-        for platform in platforms:
-            draw_platform(screen, platform, render_camera_x, scenery)
-        for coin in coins:
-            coin.draw(screen, render_camera_x)
-        for enemy in enemies:
-            enemy.draw(screen, render_camera_x)
-        for effect in effects:
-            effect.draw(screen, render_camera_x)
-
-        draw_goal(screen, goal, render_camera_x)
-        player.draw(screen, render_camera_x, player_sprites, ticks, level_complete_timer)
-        draw_hud(screen, font, player)
-        for banner in banners:
-            banner.draw(screen, banner_font)
+        render_area(screen, area, render_camera_x if area == "surface" else 0)
 
         pygame.display.flip()
         clock.tick(FPS)

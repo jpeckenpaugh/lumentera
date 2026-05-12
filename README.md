@@ -18,10 +18,11 @@ The game is aimed at a broad parody/inversion of early side-scrolling platformer
 `main.py` is a self-contained Pygame side-scroller with:
 
 - Character select for Mushroom and Turtle heroes.
-- Mushroom ground-pound ability.
-- Turtle glide/flap ability.
+- Element-gated abilities: Earth ground pound, Air double jump, Water rain cloud, and Fire projectile.
 - Health, lives, invincibility, shrinking, death, and restart flow.
-- Coins, enemies, goal flag, banners, particles, camera follow, and screen shake.
+- Dead mushrooms that rejuvenate into baby mushrooms, collectible spores, enemies, goal flag, banners, particles, camera follow, and screen shake.
+- An underground room entered through the second oil pipe, with its own enemies and return pipe.
+- A four-slot elemental HUD and a collectible underground element stone.
 - Procedural sound effects generated in code.
 - A single hardcoded horizontal test level.
 
@@ -38,7 +39,13 @@ python -m venv .venv
 - Character select: `Left` / `Right` or `1` / `2`, then `Enter` / `Space`
 - `A` / `Left`: move left
 - `D` / `Right`: move right
-- `Space` / `W` / `Up`: jump
+- `Space` / `W`: jump, or Air double jump once airborne after collecting Air
+- `Down` while airborne: Earth ground pound after collecting Earth
+- `Up`: Water rain cloud after collecting Water
+- `Ctrl`: Fire projectile after collecting Fire
+- Element abilities refill on a five-second HUD cooldown after use.
+- `Down`: enter surface pipe #2 when standing on top of it
+- `D` / `Right`: return from underground when pressing into the right-wall exit pipe
 - `R`: restart
 - `Esc`: quit
 
@@ -48,4 +55,5 @@ This folder currently includes only the sprite frames required by `main.py`:
 
 - `assets/sprites/mushroom_hero_frames`
 - `assets/sprites/winged_turtle_frames`
-
+- `assets/sprites/extractor_worker`
+- `assets/sprites/restoration`

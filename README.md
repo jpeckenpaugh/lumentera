@@ -57,3 +57,5 @@ This folder currently includes only the sprite frames required by `main.py`:
 - `assets/sprites/winged_turtle_frames`
 - `assets/sprites/extractor_worker`
 - `assets/sprites/restoration`
+- `assets/sprites/environment`
+- `assets/sprites/nature`

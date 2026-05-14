@@ -15,16 +15,32 @@ The game is aimed at a broad parody/inversion of early side-scrolling platformer
 
 ## Current Prototype
 
-`main.py` is a self-contained Pygame side-scroller with:
+The prototype is a Pygame side-scroller with:
 
 - Character select for Mushroom and Turtle heroes.
+- Modern high-resolution hero art for the Mushroom and Winged Turtle, with legacy pixel-style frames kept as references.
 - Element-gated abilities: Earth ground pound, Air double jump, Water rain cloud, and Fire projectile.
+- A Water spell cloud that emerges from the player, grows upward, rains over a wider area, and can trigger a second baby-mushroom growth spurt.
 - Health, lives, invincibility, shrinking, death, and restart flow.
-- Dead mushrooms that rejuvenate into baby mushrooms, collectible spores, enemies, goal flag, banners, particles, camera follow, and screen shake.
+- Dead mushrooms that rejuvenate into baby mushrooms, collectible spores, enemies, banners, particles, camera follow, and screen shake.
 - An underground room entered through the second oil pipe, with its own enemies and return pipe.
 - A four-slot elemental HUD and a collectible underground element stone.
+- Generated/painted background cloud and hill sprites, parallax motion, foreground bushes, and a continuous ground grass tuft layer.
 - Procedural sound effects generated in code.
 - A single hardcoded horizontal test level.
+
+## Code Layout
+
+`main.py` is now only an entrypoint. The implementation is split by responsibility:
+
+- `settings.py`: constants, colors, asset paths, hero definitions, element definitions.
+- `assets.py`: sprite loading and `PlayerSprites`.
+- `sound.py`: procedural sound bank.
+- `entities.py`: player, enemies, pipes, restoration objects, spells, particles, banners.
+- `level.py`: level/scenery construction, reset helpers, pipe helpers, enemy collision handling.
+- `rendering.py`: background, hills, platforms, nature layers, HUD, character select, goals, underground room.
+- `game.py`: main game loop, state transitions, input handling, and orchestration.
+- `main.py`: calls `game.main()`.
 
 ## Run
 
@@ -32,6 +48,12 @@ The game is aimed at a broad parody/inversion of early side-scrolling platformer
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
 .\.venv\Scripts\python main.py
+```
+
+Or use:
+
+```powershell
+.\run.bat
 ```
 
 ## Controls
@@ -51,7 +73,7 @@ python -m venv .venv
 
 ## Included Assets
 
-This folder currently includes only the sprite frames required by `main.py`:
+This folder currently includes only the sprite frames required by the prototype:
 
 - `assets/sprites/mushroom_hero_frames`
 - `assets/sprites/mushroom_hero_modern_frames`
@@ -59,6 +81,17 @@ This folder currently includes only the sprite frames required by `main.py`:
 - `assets/sprites/winged_turtle_modern_frames`
 - `assets/sprites/extractor_worker`
 - `assets/sprites/restoration`
+- `assets/sprites/restoration/legacy`
 - `assets/sprites/environment`
+- `assets/sprites/environment/clouds`
+- `assets/sprites/environment/hills`
 - `assets/sprites/nature`
 - `assets/sprites/hud`
+
+## Verify
+
+For a quick syntax check:
+
+```powershell
+.\.venv\Scripts\python.exe -m py_compile main.py settings.py assets.py sound.py entities.py level.py rendering.py game.py
+```

@@ -1,0 +1,467 @@
+import math
+
+import pygame
+
+from settings import *
+
+def lerp_color(a, b, amount):
+    return tuple(round(a[i] + (b[i] - a[i]) * amount) for i in range(3))
+
+
+def draw_shadow(surface, center_x, bottom_y, width, height):
+    shadow_rect = pygame.Rect(0, 0, width, height)
+    shadow_rect.center = (center_x, bottom_y + 3)
+    shadow_surface = pygame.Surface(shadow_rect.size, pygame.SRCALPHA)
+    pygame.draw.ellipse(shadow_surface, (*SHADOW, 60), shadow_surface.get_rect())
+    surface.blit(shadow_surface, shadow_rect)
+
+
+def draw_repeating_texture(surface, image, dest_rect, tile_height=None):
+    if not image or dest_rect.width <= 0 or dest_rect.height <= 0:
+        return
+    tile_height = tile_height or dest_rect.height
+    tile_width = max(1, round(image.get_width() * tile_height / image.get_height()))
+    tile = pygame.transform.smoothscale(image, (tile_width, tile_height))
+    saved_clip = surface.get_clip()
+    surface.set_clip(dest_rect.clip(surface.get_rect()))
+    first_x = dest_rect.left + math.floor((0 - dest_rect.left) / tile_width) * tile_width
+    first_y = dest_rect.top + math.floor((0 - dest_rect.top) / tile_height) * tile_height
+    y = first_y
+    while y < dest_rect.bottom:
+        x = first_x
+        while x < dest_rect.right:
+            surface.blit(tile, (x, y))
+            x += tile_width
+        y += tile_height
+    surface.set_clip(saved_clip)
+
+
+def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
+    draw_rect = rect.move(-camera_x, 0)
+    if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
+        return
+
+    if environment_sprites and environment_sprites.get("grass") and environment_sprites.get("dirt"):
+        grass = environment_sprites["grass"]
+        dirt = environment_sprites["dirt"]
+        if rect.width >= LEVEL_WIDTH:
+            grass_height = min(PLATFORM_ART_HEIGHT, rect.height)
+            grass_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
+            dirt_top = draw_rect.y + round(30 * (PLATFORM_ART_HEIGHT / 72))
+            dirt_rect = pygame.Rect(draw_rect.x, dirt_top, draw_rect.width, draw_rect.bottom - dirt_top)
+            draw_repeating_texture(surface, dirt, dirt_rect, 88)
+            draw_repeating_texture(surface, grass, grass_rect, grass_height)
+            return
+
+        grass_height = PLATFORM_ART_HEIGHT
+        visual_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
+        dirt_top = draw_rect.y + round(26 * (PLATFORM_ART_HEIGHT / 72))
+        if dirt_top < visual_rect.bottom:
+            dirt_rect = pygame.Rect(draw_rect.x, dirt_top, draw_rect.width, visual_rect.bottom - dirt_top)
+            draw_repeating_texture(surface, dirt, dirt_rect, 46)
+        draw_repeating_texture(surface, grass, visual_rect, grass_height)
+        return
+
+    if rect.width >= LEVEL_WIDTH:
+        pygame.draw.rect(surface, GROUND, draw_rect)
+        grass_top = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, 22)
+        pygame.draw.rect(surface, (91, 205, 102), grass_top)
+        pygame.draw.line(surface, (142, 230, 120), (draw_rect.left, draw_rect.top + 3), (draw_rect.right, draw_rect.top + 3), 3)
+        dirt = pygame.Rect(draw_rect.x, draw_rect.y + 22, draw_rect.width, draw_rect.height - 22)
+        pygame.draw.rect(surface, DIRT, dirt)
+        for y in range(dirt.top + 7, dirt.bottom, 16):
+            pygame.draw.line(surface, (112, 70, 43), (dirt.left, y), (dirt.right, y), 1)
+        for world_x, blade_height, lean in scenery["grass"]:
+            if rect.left <= world_x <= rect.right:
+                x = round(world_x - camera_x)
+                if -10 <= x <= SCREEN_WIDTH + 10:
+                    pygame.draw.line(surface, (44, 147, 72), (x, rect.top + 18), (x + lean, rect.top + 18 - blade_height), 2)
+        for world_x, world_y, radius in scenery["pebbles"]:
+            if rect.left <= world_x <= rect.right and rect.top <= world_y <= rect.bottom:
+                x = round(world_x - camera_x)
+                if -5 <= x <= SCREEN_WIDTH + 5:
+                    pygame.draw.circle(surface, (103, 66, 45), (x, world_y), radius)
+        return
+
+    pygame.draw.rect(surface, PLATFORM, draw_rect, border_radius=2)
+    pygame.draw.line(surface, PLATFORM_LIGHT, (draw_rect.left + 2, draw_rect.top + 3), (draw_rect.right - 3, draw_rect.top + 3), 3)
+    pygame.draw.line(surface, PLATFORM_DARK, (draw_rect.left, draw_rect.bottom - 3), (draw_rect.right, draw_rect.bottom - 3), 3)
+    for x in range(draw_rect.left, draw_rect.right, 32):
+        pygame.draw.line(surface, PLATFORM_DARK, (x, draw_rect.top + 4), (x, draw_rect.bottom - 4), 1)
+    for x in range(draw_rect.left + 16, draw_rect.right, 32):
+        pygame.draw.line(surface, (197, 96, 59), (x, draw_rect.centery), (min(x + 20, draw_rect.right), draw_rect.centery), 1)
+
+
+def hill_sprite_size(sprite, radius, speed):
+    visible_height = round(radius * (0.78 if speed <= 0.2 else 0.72))
+    target_height = max(1, visible_height + BACKGROUND_HILL_GROUND_BLEED)
+    target_width = max(1, round(sprite.get_width() * target_height / sprite.get_height() * 2.25))
+    return target_width, target_height
+
+
+def hill_bottom_y(base_y, radius, speed):
+    return base_y + round(radius * (0.66 if speed <= 0.2 else 0.58)) + BACKGROUND_HILL_GROUND_BLEED
+
+
+def hill_sprite_rect(sprite, center_x, bottom_y, radius, speed):
+    target_width, target_height = hill_sprite_size(sprite, radius, speed)
+    rect = pygame.Rect(0, 0, target_width, target_height)
+    rect.centerx = round(center_x)
+    rect.bottom = round(bottom_y)
+    return rect
+
+
+def draw_background_hill(surface, sprite, center_x, bottom_y, radius, speed):
+    target_width, target_height = hill_sprite_size(sprite, radius, speed)
+    hill = pygame.transform.smoothscale(sprite, (target_width, target_height))
+    rect = hill.get_rect()
+    rect.centerx = round(center_x)
+    rect.bottom = round(bottom_y)
+    surface.blit(hill, rect)
+
+
+def hill_surface_y(sprite, center_x, bottom_y, radius, speed, world_x):
+    rect = hill_sprite_rect(sprite, center_x, bottom_y, radius, speed)
+    local_x = max(0, min(rect.width - 1, round(world_x - rect.left)))
+    target_width, target_height = rect.size
+    scaled = pygame.transform.smoothscale(sprite, (target_width, target_height))
+    for local_y in range(target_height):
+        if scaled.get_at((local_x, local_y)).a > 18:
+            return rect.top + local_y + 3
+    return rect.bottom
+
+
+def draw_background(surface, camera_x, scenery, environment_sprites=None, nature_sprites=None):
+    for y in range(SCREEN_HEIGHT):
+        amount = y / SCREEN_HEIGHT
+        pygame.draw.line(surface, lerp_color(SKY_TOP, SKY_BOTTOM, amount), (0, y), (SCREEN_WIDTH, y))
+
+    hill_sprites = environment_sprites.get("hills") if environment_sprites else None
+    for index, (x, base_y, radius, color, speed) in enumerate(scenery["hills"]):
+        draw_x = (x - camera_x * speed) % (LEVEL_WIDTH + 600) - 300
+        if hill_sprites:
+            draw_background_hill(surface, hill_sprites[index % len(hill_sprites)], draw_x, hill_bottom_y(base_y, radius, speed), radius, speed)
+        else:
+            pygame.draw.circle(surface, color, (round(draw_x), base_y + radius), radius)
+        draw_background_trees(surface, camera_x, scenery, environment_sprites, nature_sprites, index)
+
+    wind_offset = pygame.time.get_ticks() / 1000
+    for cloud in scenery["clouds"]:
+        wrap_width = LEVEL_WIDTH + 700
+        x = (cloud["x"] - wind_offset * cloud["drift_speed"] - camera_x * cloud["speed"]) % wrap_width - 350
+        cloud_sprites = environment_sprites.get("clouds") if environment_sprites else None
+        draw_cloud(surface, round(x), cloud["y"], cloud["scale"], cloud_sprites, cloud["index"], cloud["alpha"])
+
+
+def draw_scaled_sprite(surface, sprite, center_x, bottom_y, scale=1, alpha=None):
+    if not sprite:
+        return
+    width = max(1, round(sprite.get_width() * scale))
+    height = max(1, round(sprite.get_height() * scale))
+    scaled = pygame.transform.smoothscale(sprite, (width, height))
+    if alpha is not None:
+        scaled.set_alpha(alpha)
+    rect = scaled.get_rect()
+    rect.centerx = round(center_x)
+    rect.bottom = round(bottom_y)
+    surface.blit(scaled, rect)
+
+
+def draw_background_trees(surface, camera_x, scenery, environment_sprites=None, nature_sprites=None, hill_index=None):
+    if not nature_sprites or not nature_sprites.get("trees"):
+        return
+    trees = nature_sprites["trees"]
+    hill_sprites = environment_sprites.get("hills") if environment_sprites else None
+    for tree in scenery.get("background_trees", []):
+        if hill_index is not None and tree.get("hill_index") != hill_index:
+            continue
+        sprite = trees[tree["index"] % len(trees)]
+        if hill_sprites and "hill_index" in tree:
+            hill = scenery["hills"][tree["hill_index"]]
+            hill_x, base_y, radius, _color, speed = hill
+            hill_draw_x = (hill_x - camera_x * speed) % (LEVEL_WIDTH + 600) - 300
+            tree_x = hill_draw_x + tree["offset"]
+            hill_sprite = hill_sprites[tree["hill_index"] % len(hill_sprites)]
+            bottom_y = hill_surface_y(hill_sprite, hill_draw_x, hill_bottom_y(base_y, radius, speed), radius, speed, tree_x) + BACKGROUND_TREE_HILL_SINK
+            draw_scaled_sprite(surface, sprite, tree_x, bottom_y, tree["scale"], 210)
+        else:
+            draw_x = (tree["x"] - camera_x * tree["speed"]) % (LEVEL_WIDTH + 600) - 300
+            draw_scaled_sprite(surface, sprite, draw_x, tree["bottom"], tree["scale"], 210)
+
+
+def draw_foreground_nature(surface, camera_x, scenery, nature_sprites=None):
+    if not nature_sprites:
+        return
+    for item in scenery.get("foreground_nature", []):
+        sprites = nature_sprites.get(item["group"], [])
+        if not sprites:
+            continue
+        sprite = sprites[item["index"] % len(sprites)]
+        draw_x = item["x"] - camera_x
+        if draw_x < -420 or draw_x > SCREEN_WIDTH + 420:
+            continue
+        draw_scaled_sprite(surface, sprite, draw_x, item["bottom"], item["scale"])
+
+
+def draw_ground_tuft_layer(surface, camera_x, scenery, nature_sprites=None):
+    if not nature_sprites or not nature_sprites.get("grass"):
+        return
+    grass_sprites = nature_sprites["grass"]
+    for tuft in scenery.get("ground_tufts", []):
+        draw_x = tuft["x"] - camera_x
+        if draw_x < -120 or draw_x > SCREEN_WIDTH + 120:
+            continue
+        sprite = grass_sprites[tuft["index"] % len(grass_sprites)]
+        draw_scaled_sprite(surface, sprite, draw_x, tuft["bottom"], tuft["scale"])
+
+
+def draw_tree_of_life(surface, goal, camera_x, nature_sprites=None, emerge_progress=0):
+    sprite = nature_sprites.get("tree_of_life") if nature_sprites else None
+    if not sprite or emerge_progress <= 0:
+        return
+    height = goal.height
+    scale = height / sprite.get_height()
+    width = round(sprite.get_width() * scale)
+    tree = pygame.transform.smoothscale(sprite, (width, height))
+    eased = 1 - (1 - min(1, emerge_progress)) ** 3
+    rect = tree.get_rect()
+    rect.centerx = round(goal.centerx - camera_x)
+    rect.bottom = round(GROUND_Y + height * (1 - eased))
+    surface.blit(tree, rect)
+
+
+def draw_tree_of_life_base_tufts(surface, goal, camera_x, nature_sprites=None, emerge_progress=0):
+    if not nature_sprites or emerge_progress <= 0 or len(nature_sprites.get("grass", [])) < 5:
+        return
+    tuft = nature_sprites["grass"][4]
+    eased = 1 - (1 - min(1, emerge_progress)) ** 3
+    alpha = round(220 * eased)
+    center_x = goal.centerx - camera_x
+    for offset, scale, rise in ((-210, 0.82, 8), (-96, 0.78, 12), (0, 1.05, 0), (108, 0.86, 10), (224, 0.76, 7)):
+        draw_scaled_sprite(surface, tuft, center_x + offset, GROUND_Y + 22 - rise * eased, scale, alpha)
+
+
+def draw_dirt_fill(surface, rect, environment_sprites=None):
+    if environment_sprites and environment_sprites.get("dirt"):
+        draw_repeating_texture(surface, environment_sprites["dirt"], rect, 96)
+        return
+    pygame.draw.rect(surface, DIRT, rect)
+    for y in range(rect.top + 7, rect.bottom, 16):
+        pygame.draw.line(surface, (112, 70, 43), (rect.left, y), (rect.right, y), 1)
+    for x in range(rect.left + 16, rect.right, 58):
+        pygame.draw.circle(surface, (103, 66, 45), (x, rect.top + ((x * 11) % max(1, rect.height))), 2)
+
+
+def draw_underground_room(surface, environment_sprites=None):
+    draw_dirt_fill(surface, surface.get_rect(), environment_sprites)
+    room = UNDERGROUND_ROOM
+    chamber = room.inflate(-6, -6)
+    pygame.draw.rect(surface, (78, 54, 42), chamber, border_radius=10)
+    pygame.draw.rect(surface, (99, 66, 46), chamber, 5, border_radius=10)
+    floor = pygame.Rect(room.left, room.bottom - 20, room.width, 20)
+    pygame.draw.rect(surface, (116, 74, 48), floor)
+    pygame.draw.line(surface, (151, 98, 58), (floor.left, floor.top + 2), (floor.right, floor.top + 2), 3)
+    for x in range(floor.left + 18, floor.right, 46):
+        pygame.draw.circle(surface, (82, 51, 35), (x, floor.top + 11), 3)
+
+
+def draw_cloud(surface, x, y, scale, cloud_sprites=None, cloud_index=0, alpha=220):
+    if cloud_sprites:
+        sprite = cloud_sprites[cloud_index % len(cloud_sprites)]
+        width = max(1, round(sprite.get_width() * scale * 0.55))
+        height = max(1, round(sprite.get_height() * scale * 0.55))
+        scaled = pygame.transform.smoothscale(sprite, (width, height))
+        scaled.set_alpha(alpha)
+        rect = scaled.get_rect(center=(x, y))
+        surface.blit(scaled, rect)
+        return
+
+    pieces = [(-32, 8, 21), (0, 0, 30), (34, 8, 23), (64, 14, 16)]
+    for dx, dy, radius in pieces:
+        pygame.draw.circle(surface, (198, 221, 230), (round(x + dx * scale), round(y + dy * scale + 8)), round(radius * scale))
+    for dx, dy, radius in pieces:
+        pygame.draw.circle(surface, (244, 251, 255), (round(x + dx * scale), round(y + dy * scale)), round(radius * scale))
+    pygame.draw.circle(surface, (255, 255, 255), (round(x - 8 * scale), round(y - 8 * scale)), round(10 * scale))
+
+
+def draw_refinery_goal(surface, goal, camera_x, environment_sprites=None, sink_progress=0):
+    refinery = environment_sprites.get("refinery") if environment_sprites else None
+    if refinery:
+        height = goal.height
+        width = max(1, round(refinery.get_width() * height / refinery.get_height()))
+        sprite = pygame.transform.smoothscale(refinery, (width, height))
+        dest = sprite.get_rect()
+        dest.centerx = round(goal.centerx - camera_x)
+        dest.bottom = goal.bottom + 5
+        if sink_progress <= 0:
+            surface.blit(sprite, dest)
+            return
+
+        saved_clip = surface.get_clip()
+        surface.set_clip(pygame.Rect(0, 0, SCREEN_WIDTH, GROUND_Y))
+        strip_height = 8
+        for source_y in range(0, sprite.get_height(), strip_height):
+            source_rect = pygame.Rect(0, source_y, sprite.get_width(), min(strip_height, sprite.get_height() - source_y))
+            top_ratio = source_y / sprite.get_height()
+            local = max(0, min(1, (sink_progress - top_ratio * 0.38) / 0.62))
+            eased = local * local * (3 - 2 * local)
+            offset_y = round(eased * (sprite.get_height() + 36))
+            surface.blit(sprite, (dest.x, dest.y + source_y + offset_y), source_rect)
+        surface.set_clip(saved_clip)
+        return
+
+    draw_goal(surface, goal, camera_x)
+
+
+def draw_goal(surface, goal, camera_x):
+    draw_rect = goal.move(-camera_x, 0)
+    pygame.draw.rect(surface, GOAL, draw_rect, border_radius=3)
+    pygame.draw.line(surface, (34, 132, 116), (draw_rect.right - 4, draw_rect.top), (draw_rect.right - 4, draw_rect.bottom), 3)
+    flag = [
+        (draw_rect.right - 3, draw_rect.top + 22),
+        (draw_rect.right + 62, draw_rect.top + 42),
+        (draw_rect.right - 3, draw_rect.top + 64),
+    ]
+    pygame.draw.polygon(surface, (255, 108, 81), flag)
+    pygame.draw.line(surface, (255, 179, 118), flag[0], flag[1], 3)
+    pygame.draw.circle(surface, (255, 245, 190), (draw_rect.centerx, goal.y + 20), 22)
+    pygame.draw.circle(surface, (255, 255, 230), (draw_rect.centerx - 5, goal.y + 15), 8)
+
+
+def draw_hud(surface, font, player):
+    size_label = "Big" if player.health > 1 else "Small"
+    label = f"Spores: {player.coins}   Lives: {player.lives}   Size: {size_label}   Laps: {player.finished_laps}"
+    text = font.render(label, True, TEXT)
+    surface.blit(text, (20, 16))
+
+
+def draw_liquid_fill(surface, rect, color, fill_ratio, ticks):
+    if fill_ratio <= 0:
+        return
+    layer = pygame.Surface(rect.size, pygame.SRCALPHA)
+    center = (rect.width // 2, round(rect.height * 0.51))
+    radius = round(rect.width * 0.35)
+    max_liquid_height = radius * 2 * 0.34
+    liquid_height = max(1, round(max_liquid_height * fill_ratio))
+    fill_y = center[1] + radius - liquid_height
+    liquid_rect = pygame.Rect(center[0] - radius, fill_y, radius * 2, liquid_height + 2)
+    saved_clip = layer.get_clip()
+    layer.set_clip(liquid_rect)
+    pygame.draw.circle(layer, (*color, 220), center, radius)
+    layer.set_clip(saved_clip)
+
+    wave = pygame.Surface(rect.size, pygame.SRCALPHA)
+    wave_points = []
+    for i in range(17):
+        x = liquid_rect.left + round(i * liquid_rect.width / 16)
+        y = fill_y + round(math.sin(ticks * 0.006 + i * 0.72) * 2)
+        wave_points.append((x, y))
+    wave_points.extend([(liquid_rect.right, center[1] + radius + 2), (liquid_rect.left, center[1] + radius + 2)])
+    pygame.draw.polygon(wave, (*lerp_color(color, (255, 255, 255), 0.22), 190), wave_points)
+    mask = pygame.Surface(rect.size, pygame.SRCALPHA)
+    pygame.draw.circle(mask, (255, 255, 255, 255), center, radius)
+    wave.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    layer.blit(wave, (0, 0))
+    pygame.draw.ellipse(layer, (*lerp_color(color, (255, 255, 255), 0.55), 120), liquid_rect.inflate(-round(radius * 0.42), -max(1, liquid_height // 2)), 2)
+    surface.blit(layer, rect)
+
+
+def hud_charge_ratio(cooldown):
+    if cooldown <= 0:
+        return 1
+    elapsed = ABILITY_COOLDOWN_FRAMES - cooldown
+    if elapsed < ABILITY_DRAIN_FRAMES:
+        return max(0, 1 - elapsed / ABILITY_DRAIN_FRAMES)
+    refill_elapsed = elapsed - ABILITY_DRAIN_FRAMES
+    refill_frames = max(1, ABILITY_COOLDOWN_FRAMES - ABILITY_DRAIN_FRAMES)
+    return max(0, min(1, refill_elapsed / refill_frames))
+
+
+def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprites=None, ticks=0):
+    if hud_sprites and hud_sprites.get("disabled") and hud_sprites.get("bronze"):
+        orb_height = 54
+        gap = 10
+        frame_cache = {}
+        for frame_name in ("disabled", "bronze", "silver", "gold"):
+            sprite = hud_sprites.get(frame_name)
+            if sprite:
+                frame_cache[frame_name] = pygame.transform.smoothscale(
+                    sprite,
+                    (round(sprite.get_width() * orb_height / sprite.get_height()), orb_height),
+                )
+        orb_width = frame_cache["bronze"].get_width()
+        total_width = len(ELEMENTS) * orb_width + (len(ELEMENTS) - 1) * gap
+        start_x = SCREEN_WIDTH - total_width - 18
+        top = 9
+        for index, (element_id, color) in enumerate(ELEMENTS):
+            frame_name = "bronze" if element_id in active_elements else "disabled"
+            frame = frame_cache[frame_name]
+            rect = frame.get_rect(topleft=(start_x + index * (orb_width + gap), top))
+            if element_id in active_elements:
+                cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
+                draw_liquid_fill(surface, rect, color, hud_charge_ratio(cooldown), ticks)
+            surface.blit(frame, rect)
+        return
+
+    radius = 15
+    gap = 14
+    total_width = len(ELEMENTS) * radius * 2 + (len(ELEMENTS) - 1) * gap
+    start_x = SCREEN_WIDTH - total_width - 22
+    y = 31
+    for index, (element_id, color) in enumerate(ELEMENTS):
+        center = (start_x + radius + index * (radius * 2 + gap), y)
+        pygame.draw.circle(surface, (8, 8, 10), center, radius)
+        if element_id in active_elements:
+            cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
+            fill_ratio = hud_charge_ratio(cooldown)
+            if fill_ratio > 0:
+                diameter = radius * 2
+                fill_layer = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
+                pygame.draw.circle(fill_layer, color, (radius, radius), radius)
+                visible_height = max(1, round(diameter * fill_ratio / 3))
+                source_rect = pygame.Rect(0, diameter - visible_height, diameter, visible_height)
+                surface.blit(fill_layer, (center[0] - radius, center[1] + radius - visible_height), source_rect)
+        pygame.draw.circle(surface, (184, 122, 60), center, radius, 3)
+
+
+def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None):
+    draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
+    ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
+    draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
+
+    title = title_font.render("CHOOSE YOUR HERO", True, TEXT)
+    surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 90)))
+
+    if message:
+        message_text = font.render(message, True, BANNER_EDGE)
+        surface.blit(message_text, message_text.get_rect(center=(SCREEN_WIDTH // 2, 140)))
+
+    card_w = 250
+    card_h = 250
+    start_x = SCREEN_WIDTH // 2 - card_w - 48
+    card_y = 185
+    for index, hero in enumerate(HEROES):
+        rect = pygame.Rect(start_x + index * (card_w + 72), card_y, card_w, card_h)
+        selected = index == selected_index
+        pygame.draw.rect(surface, BANNER_BG if selected else (235, 246, 233), rect, border_radius=8)
+        pygame.draw.rect(surface, BANNER_EDGE if selected else (108, 154, 130), rect, 5 if selected else 3, border_radius=8)
+
+        sprite = hero_sprites[index].get("idle", 1)
+        if sprite:
+            bob = round(math.sin(ticks / 220) * 5)
+            preview = pygame.transform.scale(sprite, (128, 128))
+            surface.blit(preview, preview.get_rect(center=(rect.centerx, rect.y + 108 + bob)))
+
+        label = font.render(hero["name"], True, TEXT)
+        surface.blit(label, label.get_rect(center=(rect.centerx, rect.bottom - 58)))
+
+        key_label = font.render("1" if index == 0 else "2", True, BANNER_EDGE if selected else TEXT)
+        key_rect = pygame.Rect(0, 0, 34, 34)
+        key_rect.center = (rect.centerx, rect.bottom - 24)
+        pygame.draw.rect(surface, (255, 255, 255), key_rect, border_radius=5)
+        pygame.draw.rect(surface, (160, 178, 160), key_rect, 2, border_radius=5)
+        surface.blit(key_label, key_label.get_rect(center=key_rect.center))
+
+    prompt = font.render("Left/Right or 1/2 to choose    Enter/Space to start", True, TEXT)
+    surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 500)))
+

@@ -1,0 +1,612 @@
+import math
+import random
+import sys
+
+import pygame
+
+from assets import (
+    PlayerSprites,
+    load_enemy_sprites,
+    load_environment_sprites,
+    load_hud_sprites,
+    load_nature_sprites,
+    load_restoration_sprites,
+)
+from entities import *
+from level import *
+from rendering import *
+from settings import *
+from sound import SoundBank
+
+def main():
+    try:
+        pygame.mixer.pre_init(SAMPLE_RATE, -16, 1, 256)
+        pygame.init()
+        pygame.mixer.init()
+    except pygame.error:
+        pygame.init()
+    pygame.display.set_caption("Shape Scroller")
+    screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+    clock = pygame.time.Clock()
+    font = pygame.font.Font(None, 34)
+    banner_font = pygame.font.Font(None, 58)
+    title_font = pygame.font.Font(None, 66)
+    sounds = SoundBank()
+    hero_sprites = [PlayerSprites(hero) for hero in HEROES]
+    enemy_sprites = load_enemy_sprites()
+    restoration_sprites = load_restoration_sprites()
+    environment_sprites = load_environment_sprites()
+    nature_sprites = load_nature_sprites()
+    hud_sprites = load_hud_sprites()
+    selected_hero = 0
+    player_sprites = hero_sprites[selected_hero]
+    game_state = "select"
+    select_message = None
+
+    platforms, dead_mushrooms, enemies, mining_pipes, goal = make_level()
+    underground_platforms, underground_enemies, underground_entry_pipe, underground_exit_pipe, underground_spawn = make_underground_room()
+    surface_entry_pipe = mining_pipes[1]
+    surface_exit_pipe = mining_pipes[2]
+    surface_return_spawn = (
+        surface_exit_pipe.rect.centerx - PLAYER_SIZE[0] // 2,
+        surface_exit_pipe.rect.top - PLAYER_SIZE[1],
+    )
+    surface_colliders = platforms + [pipe.rect for pipe in mining_pipes]
+    underground_colliders = underground_platforms + [underground_exit_pipe.rect]
+    scenery = make_scenery()
+    player = Player(70, GROUND_Y - PLAYER_SIZE[1])
+    camera_x = 0
+    shake_timer = 0
+    effects = []
+    banners = []
+    baby_mushrooms = []
+    spores = []
+    air_gusts = []
+    rain_clouds = []
+    fireballs = []
+    fire_pops = []
+    active_elements = set()
+    ability_cooldowns = {element_id: 0 for element_id, _ in ELEMENTS}
+    element_stone = None
+    level_complete_timer = 0
+    area = "surface"
+    transition_from = None
+    transition_target = None
+    transition_timer = 0
+    transition_switched = False
+    transition_surface_camera_x = 0
+    transition_direction = "down"
+    transition_start_player_x = 0
+
+    def level_complete_elapsed():
+        return max(0, LEVEL_COMPLETE_TOTAL_FRAMES - level_complete_timer)
+
+    def level_complete_sink_progress():
+        if level_complete_timer <= 0:
+            return 0
+        return min(1, level_complete_elapsed() / REFINERY_SINK_FRAMES)
+
+    def level_complete_exit_progress():
+        elapsed = level_complete_elapsed() - REFINERY_SINK_FRAMES - LEVEL_COMPLETE_WAIT_FRAMES
+        return max(0, min(1, elapsed / LEVEL_COMPLETE_EXIT_FRAMES))
+
+    def place_player(position):
+        player.rect.topleft = (round(position[0]), round(position[1]))
+        player.vel.update(0, 0)
+        player.on_ground = False
+        player.ground_pounding = False
+        player.glide_timer = 0
+        player.flap_timer = 0
+        player.double_jump_available = True
+
+    def clamp_surface_camera(target_x):
+        return max(0, min(target_x - SCREEN_WIDTH // 2, LEVEL_WIDTH - SCREEN_WIDTH))
+
+    def spawn_missing_element_stone():
+        nonlocal element_stone
+        remaining = [(element_id, color) for element_id, color in ELEMENTS if element_id not in active_elements]
+        if not remaining:
+            element_stone = None
+            return
+        element_id, color = random.choice(remaining)
+        element_stone = ElementStone(element_id, color, UNDERGROUND_ROOM.center)
+
+    def reset_ability_cooldowns():
+        for element_id, _ in ELEMENTS:
+            ability_cooldowns[element_id] = 0
+
+    def tick_ability_cooldowns():
+        for element_id in ability_cooldowns:
+            ability_cooldowns[element_id] = max(0, ability_cooldowns[element_id] - 1)
+
+    def ability_ready(element_id):
+        return element_id in active_elements and ability_cooldowns[element_id] == 0
+
+    def use_ability(element_id):
+        ability_cooldowns[element_id] = ABILITY_COOLDOWN_FRAMES
+
+    def draw_player_at(surface, camera, position, clip_rect=None, force_idle=False):
+        saved_rect = player.rect.copy()
+        saved_vel_x = player.vel.x
+        saved_clip = surface.get_clip()
+        if clip_rect:
+            surface.set_clip(clip_rect)
+        player.rect.topleft = (round(position[0]), round(position[1]))
+        if force_idle:
+            player.vel.x = 0
+        player.draw(surface, camera, player_sprites, ticks, level_complete_timer)
+        player.rect = saved_rect
+        player.vel.x = saved_vel_x
+        if clip_rect:
+            surface.set_clip(saved_clip)
+
+    def draw_transition_pipe_cover(target_surface, pipe, camera=0):
+        pipe.draw(target_surface, camera)
+
+    def begin_transition(target):
+        nonlocal transition_from, transition_target, transition_timer, transition_switched, game_state
+        nonlocal transition_surface_camera_x, transition_direction, transition_start_player_x, camera_x
+        transition_from = area
+        transition_target = target
+        transition_timer = 0
+        transition_switched = False
+        transition_direction = "down" if target == "underground" else "up"
+        transition_start_player_x = player.rect.x
+        air_gusts.clear()
+        rain_clouds.clear()
+        fireballs.clear()
+        fire_pops.clear()
+        if target == "surface":
+            transition_surface_camera_x = clamp_surface_camera(surface_exit_pipe.rect.centerx)
+            camera_x = transition_surface_camera_x
+        else:
+            transition_surface_camera_x = camera_x
+            spawn_missing_element_stone()
+        game_state = "transition"
+
+    def render_area(target_surface, render_area, render_camera_x, draw_active_player=True, player_y_offset=0, draw_overlay=True):
+        if render_area == "surface":
+            draw_background(target_surface, render_camera_x, scenery, environment_sprites, nature_sprites)
+            sink_progress = level_complete_sink_progress()
+            draw_tree_of_life_base_tufts(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
+            draw_tree_of_life(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
+            for platform in platforms:
+                draw_platform(target_surface, platform, render_camera_x, scenery, environment_sprites)
+            draw_ground_tuft_layer(target_surface, render_camera_x, scenery, nature_sprites)
+            draw_foreground_nature(target_surface, render_camera_x, scenery, nature_sprites)
+            for pipe in mining_pipes:
+                pipe.draw(target_surface, render_camera_x)
+            for dead_mushroom in dead_mushrooms:
+                dead_mushroom.draw(target_surface, render_camera_x, restoration_sprites)
+            for baby_mushroom in baby_mushrooms:
+                baby_mushroom.draw(target_surface, render_camera_x, restoration_sprites)
+            for spore in spores:
+                spore.draw(target_surface, render_camera_x, restoration_sprites)
+            for enemy in enemies:
+                enemy.draw(target_surface, render_camera_x, enemy_sprites, ticks)
+            draw_refinery_goal(target_surface, goal, render_camera_x, environment_sprites, sink_progress)
+        else:
+            draw_underground_room(target_surface, environment_sprites)
+            if element_stone:
+                element_stone.draw(target_surface, 0, ticks)
+            underground_entry_pipe.draw(target_surface, 0)
+            underground_exit_pipe.draw(target_surface, 0)
+            for enemy in underground_enemies:
+                enemy.draw(target_surface, 0, enemy_sprites, ticks)
+
+        for effect in effects:
+            effect.draw(target_surface, render_camera_x if render_area == "surface" else 0)
+        ability_camera = render_camera_x if render_area == "surface" else 0
+        for fireball in fireballs:
+            fireball.draw(target_surface, ability_camera)
+        for fire_pop in fire_pops:
+            fire_pop.draw(target_surface, ability_camera)
+        for rain_cloud in rain_clouds:
+            rain_cloud.draw(target_surface, ability_camera, environment_sprites.get("clouds"))
+        for air_gust in air_gusts:
+            air_gust.draw(target_surface, ability_camera)
+        if draw_active_player:
+            saved_y = player.rect.y
+            player.rect.y += round(player_y_offset)
+            player.draw(target_surface, render_camera_x if render_area == "surface" else 0, player_sprites, ticks, level_complete_timer)
+            player.rect.y = saved_y
+        if draw_overlay:
+            draw_hud(target_surface, font, player)
+            draw_element_hud(target_surface, active_elements, ability_cooldowns, hud_sprites, ticks)
+            for banner in banners:
+                banner.draw(target_surface, banner_font)
+
+    def render_stacked_transition(progress):
+        top_layer = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        bottom_layer = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        render_area(top_layer, "surface", transition_surface_camera_x, False, 0, False)
+        render_area(bottom_layer, "underground", 0, False, 0, False)
+
+        if transition_direction == "down":
+            center_progress = min(1, progress / 0.22)
+            sink = min(1, max(0, (progress - 0.18) / 0.32))
+            emerge = max(0, (progress - 0.58) / 0.42)
+            if progress < 0.45:
+                target_x = surface_entry_pipe.rect.centerx - PLAYER_SIZE[0] // 2
+                centered_x = transition_start_player_x + (target_x - transition_start_player_x) * (1 - (1 - center_progress) ** 3)
+                draw_player_at(
+                    top_layer,
+                    transition_surface_camera_x,
+                    (
+                        centered_x,
+                        surface_entry_pipe.rect.top - PLAYER_SIZE[1] + sink * (PLAYER_SIZE[1] + 18),
+                    ),
+                    None,
+                    True,
+                )
+                draw_transition_pipe_cover(top_layer, surface_entry_pipe, transition_surface_camera_x)
+            if emerge > 0:
+                draw_player_at(
+                    bottom_layer,
+                    0,
+                    (
+                        underground_entry_pipe.rect.centerx - PLAYER_SIZE[0] // 2,
+                        underground_entry_pipe.rect.bottom - PLAYER_SIZE[1] + emerge * 46,
+                    ),
+                    pygame.Rect(0, underground_entry_pipe.rect.bottom, SCREEN_WIDTH, SCREEN_HEIGHT - underground_entry_pipe.rect.bottom),
+                    True,
+                )
+                draw_transition_pipe_cover(bottom_layer, underground_entry_pipe, 0)
+            view_y = progress * UNDERGROUND_LAYER_Y
+        else:
+            suck = min(1, progress / 0.38)
+            emerge = max(0, (progress - 0.58) / 0.42)
+            if progress < 0.48:
+                draw_player_at(
+                    bottom_layer,
+                    0,
+                    (
+                        underground_exit_pipe.rect.left - PLAYER_SIZE[0] + suck * (PLAYER_SIZE[0] + 24),
+                        UNDERGROUND_ROOM.bottom - PLAYER_SIZE[1],
+                    ),
+                    None,
+                    True,
+                )
+                draw_transition_pipe_cover(bottom_layer, underground_exit_pipe, 0)
+            if emerge > 0:
+                draw_player_at(
+                    top_layer,
+                    transition_surface_camera_x,
+                    (
+                        surface_exit_pipe.rect.centerx - PLAYER_SIZE[0] // 2,
+                        surface_exit_pipe.rect.top - emerge * PLAYER_SIZE[1],
+                    ),
+                    None,
+                    True,
+                )
+                draw_transition_pipe_cover(top_layer, surface_exit_pipe, transition_surface_camera_x)
+            view_y = (1 - progress) * UNDERGROUND_LAYER_Y
+
+        screen.fill((0, 0, 0))
+        screen.blit(top_layer, (0, round(-view_y)))
+        screen.blit(bottom_layer, (0, round(UNDERGROUND_LAYER_Y - view_y)))
+        draw_hud(screen, font, player)
+        draw_element_hud(screen, active_elements, ability_cooldowns, hud_sprites, ticks)
+
+    running = True
+    while running:
+        ticks = pygame.time.get_ticks()
+        tick_ability_cooldowns()
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+                elif game_state == "select":
+                    if event.key in (pygame.K_LEFT, pygame.K_a):
+                        selected_hero = (selected_hero - 1) % len(HEROES)
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                        selected_hero = (selected_hero + 1) % len(HEROES)
+                    elif event.key == pygame.K_1:
+                        selected_hero = 0
+                    elif event.key == pygame.K_2:
+                        selected_hero = min(1, len(HEROES) - 1)
+                    elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        player_sprites = hero_sprites[selected_hero]
+                        player.coins = 0
+                        player.lives = 3
+                        reset_world(player, dead_mushrooms, enemies)
+                        reset_enemies(underground_enemies)
+                        effects.clear()
+                        baby_mushrooms.clear()
+                        spores.clear()
+                        air_gusts.clear()
+                        rain_clouds.clear()
+                        fireballs.clear()
+                        fire_pops.clear()
+                        reset_ability_cooldowns()
+                        element_stone = None
+                        banners = [Banner("LEVEL START", 110)]
+                        level_complete_timer = 0
+                        camera_x = 0
+                        shake_timer = 0
+                        area = "surface"
+                        game_state = "play"
+                        select_message = None
+                elif event.key == pygame.K_r:
+                    player.coins = 0
+                    player.lives = 3
+                    player.finished_laps = 0
+                    reset_world(player, dead_mushrooms, enemies)
+                    reset_enemies(underground_enemies)
+                    effects.clear()
+                    baby_mushrooms.clear()
+                    spores.clear()
+                    air_gusts.clear()
+                    rain_clouds.clear()
+                    fireballs.clear()
+                    fire_pops.clear()
+                    active_elements.clear()
+                    reset_ability_cooldowns()
+                    element_stone = None
+                    banners = [Banner("LEVEL START", 110)]
+                    level_complete_timer = 0
+                    shake_timer = 0
+                    area = "surface"
+                    camera_x = 0
+                elif event.key == pygame.K_DOWN and game_state == "play" and level_complete_timer == 0:
+                    if area == "surface" and player_is_on_pipe(player, surface_entry_pipe):
+                        begin_transition("underground")
+                    elif ability_ready("earth") and player.try_ground_pound(sounds):
+                        use_ability("earth")
+                        effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (78, 155, 74), 8))
+                elif event.key in (pygame.K_RIGHT, pygame.K_d) and game_state == "play" and level_complete_timer == 0 and area == "underground":
+                    if player_is_entering_wall_pipe(player, underground_exit_pipe):
+                        begin_transition("surface")
+                elif event.key in (pygame.K_SPACE, pygame.K_w) and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("air") and player.try_double_jump(sounds):
+                        use_ability("air")
+                        air_gusts.append(AirGust(player.rect.centerx, player.rect.bottom + 4))
+                elif event.key == pygame.K_UP and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("water"):
+                        use_ability("water")
+                        rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
+                        start_x = player.rect.centerx - player.facing * 26
+                        start_y = player.rect.centery - 8
+                        target_x = player.rect.centerx
+                        target_y = player.rect.top - 208
+                        rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom))
+                        sounds.play("spore")
+                elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("fire"):
+                        use_ability("fire")
+                        fireballs.append(Fireball(player.rect.centerx + player.facing * 26, player.rect.centery, player.facing))
+                        sounds.play("enemy")
+
+        if game_state == "select":
+            draw_character_select(screen, scenery, hero_sprites, selected_hero, title_font, font, ticks, environment_sprites, nature_sprites, select_message)
+            pygame.display.flip()
+            clock.tick(FPS)
+            continue
+
+        if game_state == "transition":
+            transition_timer += 1
+            progress = min(1, transition_timer / TRANSITION_FRAMES)
+            if not transition_switched and transition_timer >= TRANSITION_FRAMES // 2:
+                transition_switched = True
+                effects.clear()
+                air_gusts.clear()
+                rain_clouds.clear()
+                fireballs.clear()
+                fire_pops.clear()
+                player.death_timer = 0
+                if transition_target == "underground":
+                    reset_enemies(underground_enemies)
+
+            render_stacked_transition(progress)
+            pygame.display.flip()
+            clock.tick(FPS)
+            if transition_timer >= TRANSITION_FRAMES:
+                area = transition_target
+                if area == "underground":
+                    place_player(underground_spawn)
+                    player.vel.y = 4
+                    camera_x = 0
+                else:
+                    place_player(surface_return_spawn)
+                    camera_x = transition_surface_camera_x
+                game_state = "play"
+                transition_from = None
+                transition_target = None
+            continue
+
+        keys = pygame.key.get_pressed()
+        if (
+            game_state == "play"
+            and area == "underground"
+            and level_complete_timer == 0
+            and (keys[pygame.K_RIGHT] or keys[pygame.K_d])
+            and player_is_entering_wall_pipe(player, underground_exit_pipe)
+        ):
+            begin_transition("surface")
+            continue
+
+        active_colliders = surface_colliders if area == "surface" else underground_colliders
+        previous_death_timer = player.death_timer
+        if level_complete_timer == 0:
+            previous_player_rect = player.update(keys, active_colliders, sounds)
+        else:
+            previous_player_rect = player.rect.copy()
+
+        if previous_death_timer > 0 and player.death_timer == 0:
+            game_over = player.finish_death()
+            previous_player_rect = player.rect.copy()
+            if game_over:
+                player.coins = 0
+                player.lives = 3
+                player.finished_laps = 0
+                reset_world(player, dead_mushrooms, enemies)
+                reset_enemies(underground_enemies)
+                effects.clear()
+                baby_mushrooms.clear()
+                spores.clear()
+                air_gusts.clear()
+                rain_clouds.clear()
+                fireballs.clear()
+                fire_pops.clear()
+                active_elements.clear()
+                reset_ability_cooldowns()
+                element_stone = None
+                banners.clear()
+                level_complete_timer = 0
+                shake_timer = 0
+                area = "surface"
+                select_message = "GAME OVER"
+                game_state = "select"
+                continue
+            banners.append(Banner("TRY AGAIN", 80))
+
+        if area == "surface":
+            for enemy in enemies:
+                enemy.update(platforms, mining_pipes)
+            handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds)
+
+            for dead_mushroom in dead_mushrooms:
+                if dead_mushroom.can_rejuvenate(player):
+                    baby_mushrooms.append(dead_mushroom.rejuvenate())
+                    effects.append(BurstEffect(dead_mushroom.rect.centerx, dead_mushroom.rect.centery, (255, 214, 69), 12))
+                    sounds.play("spore")
+                dead_mushroom.update()
+
+            for baby_mushroom in baby_mushrooms:
+                baby_mushroom.update()
+                if baby_mushroom.ready_to_release_spores():
+                    released_spores = baby_mushroom.release_spores()
+                    player.coins += len(released_spores)
+                    spores.extend(released_spores)
+
+            for spore in spores:
+                spore.update()
+            spores = [spore for spore in spores if not spore.done]
+        else:
+            for enemy in underground_enemies:
+                enemy.update(underground_platforms, [underground_exit_pipe], UNDERGROUND_ROOM.left, UNDERGROUND_ROOM.right)
+            handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds)
+            if element_stone and element_stone.update(player, active_elements):
+                effects.append(BurstEffect(element_stone.rect.centerx, element_stone.rect.centery, element_stone.color, 14))
+                sounds.play("spore")
+
+        active_enemies = enemies if area == "surface" else underground_enemies
+        for fireball in fireballs:
+            fireball.update(active_colliders, active_enemies, effects, fire_pops)
+        fireballs = [fireball for fireball in fireballs if not fireball.done]
+
+        for fire_pop in fire_pops:
+            fire_pop.update()
+        fire_pops = [fire_pop for fire_pop in fire_pops if not fire_pop.done]
+
+        for rain_cloud in rain_clouds:
+            rain_cloud.update()
+            if area == "surface" and not rain_cloud.done:
+                rain_rect = rain_cloud.rain_rect()
+                for baby_mushroom in baby_mushrooms:
+                    if baby_mushroom.rain_bonus_released or not rain_rect.colliderect(baby_mushroom.rain_trigger_rect()):
+                        continue
+                    released_spores = baby_mushroom.release_rain_bonus_spores()
+                    player.coins += len(released_spores)
+                    spores.extend(released_spores)
+                    effects.append(BurstEffect(baby_mushroom.pos.x, baby_mushroom.pos.y - BABY_MUSHROOM_SIZE[1] // 2, (175, 232, 246), 10))
+        rain_clouds = [rain_cloud for rain_cloud in rain_clouds if not rain_cloud.done]
+
+        for air_gust in air_gusts:
+            air_gust.update()
+        air_gusts = [air_gust for air_gust in air_gusts if not air_gust.done]
+
+        if area == "surface" and level_complete_timer == 0 and player.rect.colliderect(goal):
+            player.finished_laps += 1
+            level_complete_timer = LEVEL_COMPLETE_TOTAL_FRAMES
+            shake_timer = REFINERY_SINK_FRAMES
+            player.vel.x = 0
+            banners.append(Banner("LEVEL COMPLETE", 96))
+            effects.append(BurstEffect(goal.centerx, goal.y + 48, (255, 108, 81), 14))
+            sounds.play("complete")
+
+        if level_complete_timer > 0:
+            exit_progress = level_complete_exit_progress()
+            if area == "surface" and not player.on_ground:
+                previous_player_rect = player.update({pygame.K_RIGHT: False, pygame.K_LEFT: False, pygame.K_d: False, pygame.K_a: False, pygame.K_SPACE: False, pygame.K_w: False}, active_colliders, sounds)
+            elif area == "surface" and exit_progress > 0:
+                player.vel.x = PLAYER_SPEED
+                player.facing = 1
+                player.rect.x += round(PLAYER_SPEED)
+            elif area == "surface":
+                player.vel.x = 0
+            level_complete_timer -= 1
+            if level_complete_timer == 0:
+                reset_world(player, dead_mushrooms, enemies)
+                reset_enemies(underground_enemies)
+                effects.clear()
+                baby_mushrooms.clear()
+                spores.clear()
+                air_gusts.clear()
+                rain_clouds.clear()
+                fireballs.clear()
+                fire_pops.clear()
+                element_stone = None
+                banners.clear()
+                select_message = "ROUND COMPLETE"
+                game_state = "select"
+                camera_x = 0
+                shake_timer = 0
+                area = "surface"
+                continue
+
+        if player.pound_impact:
+            player.pound_impact = False
+            shake_timer = EARTHQUAKE_FRAMES
+            sounds.play("enemy")
+            effects.append(BurstEffect(player.rect.centerx, player.rect.bottom, (255, 214, 69), 14))
+            active_enemies = enemies if area == "surface" else underground_enemies
+            for enemy in active_enemies:
+                enemy.stun(random.randint(FPS * 2, FPS * 4))
+
+        for effect in effects:
+            effect.update()
+        effects = [effect for effect in effects if not effect.done]
+
+        for banner in banners:
+            banner.update()
+        banners = [banner for banner in banners if not banner.done]
+
+        if area == "surface":
+            if level_complete_timer > 0:
+                target_camera = goal.centerx - SCREEN_WIDTH // 2
+            else:
+                target_camera = player.rect.centerx - SCREEN_WIDTH // 2
+            camera_x += (target_camera - camera_x) * 0.12
+            camera_x = max(0, min(camera_x, LEVEL_WIDTH - SCREEN_WIDTH))
+        else:
+            camera_x = 0
+        shake_x = 0
+        if shake_timer > 0:
+            shake_timer -= 1
+            strength = 10 * min(1, shake_timer / EARTHQUAKE_FRAMES)
+            shake_x = round(math.sin(shake_timer * 1.9) * strength)
+
+        render_camera_x = camera_x - shake_x
+        if area == "surface":
+            render_area(screen, area, render_camera_x)
+        else:
+            if shake_x:
+                room_frame = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+                render_area(room_frame, area, 0)
+                screen.fill((0, 0, 0))
+                screen.blit(room_frame, (shake_x, 0))
+            else:
+                render_area(screen, area, 0)
+
+        pygame.display.flip()
+        clock.tick(FPS)
+
+    pygame.quit()
+    sys.exit()
+
+
+if __name__ == "__main__":
+    main()

@@ -196,7 +196,7 @@ def player_is_entering_wall_pipe(player, pipe):
     return player.on_ground and vertical_overlap and horizontal_contact
 
 
-def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds):
+def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, active_elements=None, ability_cooldowns=None):
     if player.death_timer > 0:
         return
     for enemy in enemies:
@@ -212,11 +212,14 @@ def handle_enemy_collisions(player, previous_player_rect, enemies, effects, soun
             player.vel.y = JUMP_SPEED * 0.55
             player.rect.bottom = enemy.rect.top
         else:
-            damage_result = player.hurt()
-            if damage_result == "damaged":
+            damage_result = player.hurt(active_elements, ability_cooldowns)
+            if isinstance(damage_result, tuple) and damage_result[0] == "element_lost":
+                lost_element = damage_result[1]
                 effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (255, 108, 81), 10))
                 sounds.play("enemy")
+                return lost_element
             elif damage_result == "dead":
                 effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (255, 108, 81), 10))
                 sounds.play("death")
-
+                return "dead"
+    return None

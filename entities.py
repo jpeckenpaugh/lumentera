@@ -14,11 +14,14 @@ class Player:
         self.on_ground = False
         self.coins = 0
         self.lives = 3
-        self.health = 2
+        self.is_big = False
+        self.health = 1
         self.finished_laps = 0
         self.death_timer = 0
         self.invincible_timer = 0
         self.shrink_timer = 0
+        self.size_animation_from = PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
+        self.size_animation_to = PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
         self.pending_full_reset = False
         self.facing = 1
         self.glide_timer = 0
@@ -28,14 +31,35 @@ class Player:
         self.pound_impact = False
 
     def reset_health(self):
-        self.health = 2
+        self.is_big = False
+        self.health = 1
         self.invincible_timer = 0
         self.shrink_timer = 0
+        self.size_animation_from = PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
+        self.size_animation_to = PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
         self.glide_timer = 0
         self.flap_timer = 0
         self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
+
+    def target_visual_scale(self):
+        return 1 if self.is_big else PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
+
+    def animate_size_to(self, is_big):
+        if self.is_big == is_big and self.shrink_timer <= 0:
+            return
+        self.size_animation_from = self.visual_scale()
+        self.is_big = is_big
+        self.health = 2 if is_big else 1
+        self.size_animation_to = self.target_visual_scale()
+        self.shrink_timer = PLAYER_SHRINK_FRAMES
+
+    def grow_big(self):
+        self.animate_size_to(True)
+
+    def shrink_small(self):
+        self.animate_size_to(False)
 
     def reset_position(self, reset_health=True):
         self.rect.topleft = self.spawn
@@ -121,15 +145,19 @@ class Player:
                     self.rect.top = platform.bottom
                     self.vel.y = 0
 
-    def hurt(self):
+    def hurt(self, active_elements=None, ability_cooldowns=None):
         if self.death_timer > 0 or self.invincible_timer > 0:
             return "blocked"
-        if self.health > 1:
-            self.health -= 1
+        if active_elements:
+            lost_element = random.choice(tuple(active_elements))
+            active_elements.remove(lost_element)
+            if ability_cooldowns is not None:
+                ability_cooldowns[lost_element] = 0
             self.invincible_timer = PLAYER_INVINCIBLE_FRAMES
-            self.shrink_timer = PLAYER_SHRINK_FRAMES
             self.vel.y = min(self.vel.y, -5)
-            return "damaged"
+            if not active_elements:
+                self.shrink_small()
+            return "element_lost", lost_element
         return self.die()
 
     def try_double_jump(self, sounds):
@@ -171,12 +199,12 @@ class Player:
         return game_over
 
     def visual_scale(self):
-        target_scale = 1 if self.health > 1 else PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
+        target_scale = self.target_visual_scale()
         if self.shrink_timer <= 0:
             return target_scale
         progress = 1 - self.shrink_timer / PLAYER_SHRINK_FRAMES
         overshoot = math.sin(progress * math.pi) * 0.12
-        return 1 + (target_scale - 1) * progress + overshoot
+        return self.size_animation_from + (self.size_animation_to - self.size_animation_from) * progress + overshoot
 
     def current_frame_name(self, ticks, level_complete_timer):
         if level_complete_timer > 0:
@@ -200,7 +228,7 @@ class Player:
     def draw(self, surface, camera_x, sprites, ticks, level_complete_timer):
         draw_rect = self.rect.move(-camera_x, 0)
         frame_name = self.current_frame_name(ticks, level_complete_timer)
-        use_small_frame = self.health <= 1 and self.shrink_timer <= 0
+        use_small_frame = not self.is_big and self.shrink_timer <= 0
         sprite = sprites.get(frame_name, self.facing, "small" if use_small_frame else "big")
         should_blink = self.invincible_timer > 0 and self.death_timer == 0 and (ticks // 90) % 2 == 0
 

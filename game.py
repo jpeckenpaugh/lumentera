@@ -133,6 +133,9 @@ def main():
         player.vel.update(0, 0)
         game_state = "ability_tip"
 
+    def element_name(element_id):
+        return element_id.upper()
+
     def draw_player_at(surface, camera, position, clip_rect=None, force_idle=False):
         saved_rect = player.rect.copy()
         saved_vel_x = player.vel.x
@@ -463,6 +466,8 @@ def main():
         if previous_death_timer > 0 and player.death_timer == 0:
             game_over = player.finish_death()
             previous_player_rect = player.rect.copy()
+            active_elements.clear()
+            reset_ability_cooldowns()
             if game_over:
                 player.coins = 0
                 player.lives = 3
@@ -476,8 +481,6 @@ def main():
                 rain_clouds.clear()
                 fireballs.clear()
                 fire_pops.clear()
-                active_elements.clear()
-                reset_ability_cooldowns()
                 element_stone = None
                 ability_tip = None
                 banners.clear()
@@ -492,7 +495,9 @@ def main():
         if area == "surface":
             for enemy in enemies:
                 enemy.update(platforms, mining_pipes)
-            handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds)
+            lost_element = handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, active_elements, ability_cooldowns)
+            if lost_element and lost_element != "dead":
+                banners.append(Banner(f"{element_name(lost_element)} LOST", 80))
 
             for dead_mushroom in dead_mushrooms:
                 if dead_mushroom.can_rejuvenate(player):
@@ -514,9 +519,13 @@ def main():
         else:
             for enemy in underground_enemies:
                 enemy.update(underground_platforms, [underground_exit_pipe], UNDERGROUND_ROOM.left, UNDERGROUND_ROOM.right)
-            handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds)
+            lost_element = handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds, active_elements, ability_cooldowns)
+            if lost_element and lost_element != "dead":
+                banners.append(Banner(f"{element_name(lost_element)} LOST", 80))
             if element_stone and element_stone.update(player, active_elements):
                 collected_element = element_stone.element_id
+                if len(active_elements) == 1:
+                    player.grow_big()
                 effects.append(BurstEffect(element_stone.rect.centerx, element_stone.rect.centery, element_stone.color, 14))
                 sounds.play("spore")
                 show_ability_tip(collected_element)

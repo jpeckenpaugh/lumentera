@@ -329,8 +329,7 @@ def draw_goal(surface, goal, camera_x):
 
 
 def draw_hud(surface, font, player):
-    size_label = "Big" if player.health > 1 else "Small"
-    label = f"Spores: {player.coins}   Lives: {player.lives}   Size: {size_label}   Laps: {player.finished_laps}"
+    label = f"Spores: {player.coins}   Lives: {player.lives}   Laps: {player.finished_laps}"
     text = font.render(label, True, TEXT)
     surface.blit(text, (20, 16))
 

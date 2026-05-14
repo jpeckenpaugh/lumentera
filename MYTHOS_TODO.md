@@ -2,8 +2,10 @@
 
 ## Core Mythos
 
-- [ ] Establish Prince Pomelo as the royal steward who betrayed the old covenant to protect the mystic kingdom.
-- [ ] Establish MarrowWorks as the extraction company invited into the kingdom to strip mine oil, metals, and Lume.
+- [x] Establish Prince Pomelo as the royal steward who betrayed the old covenant to protect the mystic kingdom.
+  - Note: first implementation pass will name him in a short opening story card.
+- [x] Establish MarrowWorks as the extraction company invited into the kingdom to strip mine oil, metals, and Lume.
+  - Note: first implementation pass will name MarrowWorks in the same opening card.
 - [ ] Define Lume as the kingdom's magical life-resource: useful, sacred, and dangerous when extracted greedily.
 - [ ] Reframe the player journey around restoring elemental balance rather than simply clearing levels.
 - [ ] Keep the tone playful and readable while letting the lore carry mythic weight.
@@ -11,25 +13,32 @@
 
 ## File Injection Plan
 
-- [ ] Add world, level, and story constants to `settings.py`.
+- [x] Add world, level, and story constants to `settings.py`.
+  - Note: added Prince Pomelo/MarrowWorks story card copy, four world definitions, and 12 placeholder level definitions.
 - [ ] Move hardcoded level placement in `level.py` toward structured level definitions.
-- [ ] Add a minimal level-selection/progression data model before building full menus.
+- [x] Add a minimal level-selection/progression data model before building full menus.
+  - Note: current runtime uses `CURRENT_LEVEL_ID = "earth-1"` and keeps the existing hardcoded level as that playable slice.
 - [ ] Rename prototype-facing concepts where appropriate:
-  - [ ] `coins` -> spores or Lume spores.
-  - [ ] `level complete` -> balance restored, grove restored, or world-specific restoration text.
+  - [x] `coins` -> spores or Lume spores.
+    - Note: visible HUD already says Spores; internal `player.coins` remains for now to keep the pass small.
+  - [x] `level complete` -> balance restored, grove restored, or world-specific restoration text.
+    - Note: completion banner now says "BALANCE RESTORED"; select return message says "EARTH 1 RESTORED".
   - [ ] generic `goal` -> restoration objective or extraction core.
 - [ ] Keep current prototype visuals and collision rectangles stable while the mythos layer is introduced.
 - [ ] Use placeholder objects first; add new NPCs, shrines, and themed props after the level structure exists.
 
 ## Progression Rules
 
-- [ ] The player starts without all abilities unlocked.
-- [ ] Each world grants and upgrades one elemental discipline across three levels.
+- [x] The player starts without all abilities unlocked.
+  - Note: normal play now starts at zero element charges unless debug unlock is used.
+- [x] Each world grants and upgrades one elemental discipline across three levels.
+  - Note: encoded as placeholder level metadata; only Earth 1 is playable in this pass.
 - [ ] Later worlds should require previously earned abilities for traversal or restoration.
-- [ ] Ability upgrades should stack simply at first:
-  - [ ] Level 1 of a world grants the element.
-  - [ ] Level 2 improves range, duration, or utility.
-  - [ ] Level 3 completes that element's basic mastery.
+- [x] Ability upgrades should stack simply at first:
+  - [x] Level 1 of a world grants the element.
+  - [x] Level 2 improves range, duration, or utility.
+  - [x] Level 3 completes that element's basic mastery.
+  - Note: encoded as `element_rank` 1-3 in each placeholder level.
 - [ ] Keep ability gating generous in early prototypes so levels remain testable.
 
 ## World 1: Earth Kingdom
@@ -38,8 +47,9 @@ Creature focus: mushroom citizens and fungal communities.
 
 Theme: death, rebirth, roots, soil memory, extraction scars, nature taking back machinery.
 
-- [ ] Build Earth 1 as the first playable prototype level based closely on the current level.
-- [ ] Grant Earth Pound in Earth 1.
+- [x] Build Earth 1 as the first playable prototype level based closely on the current level.
+- [x] Grant Earth Pound in Earth 1.
+  - Note: Earth 1 now places a surface Earth stone near the start.
 - [ ] Make Earth Pound useful for stopping simple extraction objects.
 - [ ] Keep dead mushroom restoration as the main emotional verb.
 - [ ] Add one simple restored-state goal: a refinery or pump sinks away and a living tree/fungal landmark rises.
@@ -92,15 +102,19 @@ Theme: ember, courage, heat, purification, controlled destruction, volcanic or f
 
 ## Small First Implementation Pass
 
-- [ ] Add world metadata for Earth, Water, Air, and Fire.
-- [ ] Add 12 placeholder level definitions: 3 per world.
-- [ ] Mark the current hardcoded level as Earth 1.
-- [ ] Start the player with no element charges in normal progression mode.
-- [ ] Grant Earth in Earth 1 through a simple shrine or pickup.
-- [ ] Keep a debug/demo option that can still unlock all current abilities quickly.
-- [ ] Change visible text from generic platformer terms toward restoration language.
-- [ ] Add a short story note or opening card naming Prince Pomelo and MarrowWorks.
-- [ ] Run `.\.venv\Scripts\python.exe -m py_compile main.py settings.py assets.py sound.py entities.py level.py rendering.py game.py` after code changes.
+- [x] Add world metadata for Earth, Water, Air, and Fire.
+- [x] Add 12 placeholder level definitions: 3 per world.
+- [x] Mark the current hardcoded level as Earth 1.
+- [x] Start the player with no element charges in normal progression mode.
+- [x] Grant Earth in Earth 1 through a simple shrine or pickup.
+- [x] Keep a debug/demo option that can still unlock all current abilities quickly.
+  - Decision: use a keyboard shortcut during play/select/story instead of starting with all abilities.
+- [x] Add an Invincible start-screen option for frictionless testing.
+  - Note: `I` toggles Invincible on the story/select screens. Invincible players ignore enemy damage and wrap from holes back to the top of the screen.
+- [x] Change visible text from generic platformer terms toward restoration language.
+- [x] Add a short story note or opening card naming Prince Pomelo and MarrowWorks.
+- [x] Run `.\.venv\Scripts\python.exe -m py_compile main.py settings.py assets.py sound.py entities.py level.py rendering.py game.py` after code changes.
+  - Note: passed after the first implementation pass and again after the Invincible option.
 
 ## Later Content Passes
 

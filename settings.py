@@ -78,13 +78,65 @@ BABY_MUSHROOM_GROWTH_FRAMES = 48
 BABY_MUSHROOM_RAIN_GROWTH_BONUS = 0.5
 SPORE_SIZE = 22
 ELEMENTS = [
-    ("fire", (226, 64, 48)),
     ("earth", (66, 176, 84)),
     ("water", (58, 130, 232)),
     ("air", (175, 232, 246)),
+    ("fire", (226, 64, 48)),
 ]
+ELEMENT_ORDER = ("earth", "water", "air", "fire")
 ELEMENT_STONE_SIZE = 34
 MAX_ELEMENT_CHARGES = 3
+DEBUG_UNLOCK_KEY = pygame.K_F9
+INVINCIBLE_TOGGLE_KEY = pygame.K_i
+STORY_TITLE = "THE BROKEN OATH"
+STORY_LINES = (
+    "Prince Pomelo was sworn beneath the Rootstar Tree to guard the old balance.",
+    "Instead, he sold the deep rights to MarrowWorks: oil, gold, silver, and sacred Lume.",
+    "Their pipes bit into the soil, their engines dimmed the hills, and the little folk withered first.",
+    "One small creature now follows the ancient elements to restore what the crown abandoned.",
+)
+WORLD_DEFINITIONS = {
+    "earth": {
+        "name": "Earth Kingdom",
+        "creatures": "mushroom citizens",
+        "theme": "death, rebirth, roots, soil memory, and nature reclaiming extraction scars",
+        "element": "earth",
+    },
+    "water": {
+        "name": "Water Kingdom",
+        "creatures": "water turtles and moon-tide creatures",
+        "theme": "rain, tides, cleansing, reflection, and poisoned wetlands",
+        "element": "water",
+    },
+    "air": {
+        "name": "Air Kingdom",
+        "creatures": "bird citizens",
+        "theme": "breath, migration, song, spores, and smoke-clearing wind",
+        "element": "air",
+    },
+    "fire": {
+        "name": "Fire Kingdom",
+        "creatures": "wolf and mammal citizens",
+        "theme": "ember, courage, purification, and controlled destruction",
+        "element": "fire",
+    },
+}
+LEVEL_DEFINITIONS = []
+for world_id in ELEMENT_ORDER:
+    world = WORLD_DEFINITIONS[world_id]
+    for stage in range(1, 4):
+        LEVEL_DEFINITIONS.append(
+            {
+                "id": f"{world_id}-{stage}",
+                "world": world_id,
+                "stage": stage,
+                "name": f"{world['name']} {stage}",
+                "element": world["element"],
+                "element_rank": stage,
+                "status": "prototype" if world_id == "earth" and stage == 1 else "placeholder",
+            }
+        )
+CURRENT_LEVEL_ID = "earth-1"
 ELEMENT_TIPS = {
     "fire": {
         "title": "Fire Granted",

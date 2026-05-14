@@ -92,7 +92,7 @@ class Player:
     def request_jump(self):
         self.jump_requested = True
 
-    def update(self, keys, platforms, sounds):
+    def update(self, keys, platforms, sounds, invincible=False):
         def key_down(key):
             try:
                 return bool(keys[key])
@@ -172,8 +172,16 @@ class Player:
         self.rect.y += round(self.vel.y)
         self.resolve_vertical(platforms)
 
-        if self.rect.top > SCREEN_HEIGHT + 180 and self.die() == "dead":
-            sounds.play("death")
+        if self.rect.top > SCREEN_HEIGHT + 180:
+            if invincible:
+                self.rect.bottom = -10
+                self.vel.y = 2
+                self.on_ground = False
+                self.ground_pounding = False
+                self.can_glide = False
+                self.glide_timer = 0
+            elif self.die() == "dead":
+                sounds.play("death")
 
         return previous
 
@@ -974,6 +982,7 @@ class RainCloud:
         )
 
     def draw_raindrop(self, surface, x, y, size, alpha):
+        alpha = max(0, min(255, int(alpha)))
         drop = pygame.Surface((size * 2, size * 3), pygame.SRCALPHA)
         center_x = size
         pygame.draw.polygon(

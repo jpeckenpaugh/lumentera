@@ -42,8 +42,10 @@ def main():
     hud_sprites = load_hud_sprites()
     selected_hero = 0
     player_sprites = hero_sprites[selected_hero]
-    game_state = "select"
+    game_state = "story"
     select_message = None
+    invincible_mode = False
+    current_level = next(level for level in LEVEL_DEFINITIONS if level["id"] == CURRENT_LEVEL_ID)
 
     platforms, structure_blocks, dead_mushrooms, enemies, mining_pipes, goal = make_level()
     underground_platforms, underground_enemies, underground_entry_pipe, underground_exit_pipe, underground_spawn = make_underground_room()
@@ -73,6 +75,7 @@ def main():
     element_recharge_timers = {element_id: 0 for element_id, _ in ELEMENTS}
     gained_elements_this_round = set()
     element_stone = None
+    surface_element_stone = None
     ability_tip = None
     level_complete_timer = 0
     area = "surface"
@@ -111,16 +114,17 @@ def main():
 
     def spawn_missing_element_stone():
         nonlocal element_stone
-        remaining = [
-            (element_id, color)
-            for element_id, color in ELEMENTS
-            if element_id not in gained_elements_this_round and element_max_charges[element_id] < MAX_ELEMENT_CHARGES
-        ]
-        if not remaining:
-            element_stone = None
+        element_stone = None
+
+    def place_current_level_stone():
+        nonlocal surface_element_stone
+        element_id = current_level["element"]
+        target_rank = current_level["element_rank"]
+        if element_max_charges[element_id] >= target_rank:
+            surface_element_stone = None
             return
-        element_id, color = random.choice(remaining)
-        element_stone = ElementStone(element_id, color, UNDERGROUND_ROOM.center)
+        color = next(color for current_id, color in ELEMENTS if current_id == element_id)
+        surface_element_stone = ElementStone(element_id, color, (390, GROUND_Y - 66))
 
     def refresh_active_elements():
         active_elements.clear()
@@ -251,6 +255,8 @@ def main():
                 draw_structure_block(target_surface, block, render_camera_x, environment_sprites.get("structure_block"))
             for pipe in mining_pipes:
                 pipe.draw(target_surface, render_camera_x)
+            if surface_element_stone:
+                surface_element_stone.draw(target_surface, render_camera_x, ticks)
             for dead_mushroom in dead_mushrooms:
                 dead_mushroom.draw(target_surface, render_camera_x, restoration_sprites)
             for baby_mushroom in baby_mushrooms:
@@ -289,15 +295,15 @@ def main():
                     target_surface,
                     render_camera_x if render_area == "surface" else 0,
                     player.rect.centerx,
-                    player.rect.bottom - 2,
+                    player.rect.bottom - 108,
                     effect_sprites,
-                    0.62,
-                    0.25 * (1 - glide_phase),
+                    2.48,
+                    0.48 * (1 - glide_phase),
                 )
             player.draw(target_surface, render_camera_x if render_area == "surface" else 0, player_sprites, ticks, level_complete_timer)
             player.rect.y = saved_y
         if draw_overlay:
-            draw_hud(target_surface, font, player)
+            draw_hud(target_surface, font, player, current_level)
             draw_element_hud(target_surface, element_current_charges, element_max_charges, element_recharge_timers, hud_sprites, ticks)
             for banner in banners:
                 banner.draw(target_surface, banner_font)
@@ -371,7 +377,7 @@ def main():
         screen.fill((0, 0, 0))
         screen.blit(top_layer, (0, round(-view_y)))
         screen.blit(bottom_layer, (0, round(UNDERGROUND_LAYER_Y - view_y)))
-        draw_hud(screen, font, player)
+        draw_hud(screen, font, player, current_level)
         draw_element_hud(screen, element_current_charges, element_max_charges, element_recharge_timers, hud_sprites, ticks)
 
     running = True
@@ -385,10 +391,25 @@ def main():
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     running = False
+                elif event.key == DEBUG_UNLOCK_KEY:
+                    max_element_charges()
+                    element_stone = None
+                    surface_element_stone = None
+                    sounds.play("spore")
+                    if game_state in ("story", "select"):
+                        select_message = "DEBUG: ALL ELEMENTS UNLOCKED"
+                    else:
+                        banners.append(Banner("DEBUG: ALL ELEMENTS", 80))
+                elif event.key == INVINCIBLE_TOGGLE_KEY and game_state in ("story", "select"):
+                    invincible_mode = not invincible_mode
+                    select_message = "INVINCIBLE ON" if invincible_mode else "INVINCIBLE OFF"
                 elif game_state == "ability_tip":
                     if event.key in (pygame.K_RETURN, pygame.K_SPACE):
                         ability_tip = None
                         game_state = "play"
+                elif game_state == "story":
+                    if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        game_state = "select"
                 elif game_state == "select":
                     if event.key in (pygame.K_LEFT, pygame.K_a):
                         selected_hero = (selected_hero - 1) % len(HEROES)
@@ -398,10 +419,6 @@ def main():
                         selected_hero = 0
                     elif event.key == pygame.K_2:
                         selected_hero = min(1, len(HEROES) - 1)
-                    elif event.key == pygame.K_c:
-                        max_element_charges()
-                        sounds.play("spore")
-                        select_message = "CHEAT: ELEMENTS MAXED"
                     elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
                         player_sprites = hero_sprites[selected_hero]
                         player.coins = 0
@@ -420,8 +437,9 @@ def main():
                         refresh_active_elements()
                         sync_player_size_to_elements()
                         element_stone = None
+                        place_current_level_stone()
                         ability_tip = None
-                        banners = [Banner("LEVEL START", 110)]
+                        banners = [Banner("ROOTWAKE BEGINS", 110)]
                         level_complete_timer = 0
                         camera_x = 0
                         shake_timer = 0
@@ -444,8 +462,9 @@ def main():
                     clear_element_charges()
                     sync_player_size_to_elements()
                     element_stone = None
+                    place_current_level_stone()
                     ability_tip = None
-                    banners = [Banner("LEVEL START", 110)]
+                    banners = [Banner("ROOTWAKE BEGINS", 110)]
                     level_complete_timer = 0
                     shake_timer = 0
                     area = "surface"
@@ -479,8 +498,14 @@ def main():
                         fireballs.append(Fireball(*player.projectile_origin(), player.facing, element_max_charges["fire"]))
                         sounds.play("enemy")
 
+        if game_state == "story":
+            draw_story_card(screen, scenery, title_font, font, environment_sprites, nature_sprites)
+            pygame.display.flip()
+            clock.tick(FPS)
+            continue
+
         if game_state == "select":
-            draw_character_select(screen, scenery, hero_sprites, selected_hero, title_font, font, ticks, environment_sprites, nature_sprites, select_message)
+            draw_character_select(screen, scenery, hero_sprites, selected_hero, title_font, font, ticks, environment_sprites, nature_sprites, select_message, invincible_mode)
             pygame.display.flip()
             clock.tick(FPS)
             continue
@@ -541,7 +566,7 @@ def main():
         active_colliders = surface_colliders if area == "surface" else underground_colliders
         previous_death_timer = player.death_timer
         if level_complete_timer == 0:
-            previous_player_rect = player.update(keys, active_colliders, sounds)
+            previous_player_rect = player.update(keys, active_colliders, sounds, invincible_mode)
         else:
             previous_player_rect = player.rect.copy()
 
@@ -549,6 +574,7 @@ def main():
             game_over = player.finish_death()
             previous_player_rect = player.rect.copy()
             clear_element_charges()
+            place_current_level_stone()
             if game_over:
                 player.coins = 0
                 player.lives = 3
@@ -565,6 +591,7 @@ def main():
                 gained_elements_this_round.clear()
                 refresh_active_elements()
                 element_stone = None
+                surface_element_stone = None
                 ability_tip = None
                 banners.clear()
                 level_complete_timer = 0
@@ -578,11 +605,19 @@ def main():
         if area == "surface":
             for enemy in enemies:
                 enemy.update(platforms, mining_pipes)
-            lost_element = handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, element_max_charges, element_current_charges, element_recharge_timers)
+            lost_element = handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, element_max_charges, element_current_charges, element_recharge_timers, invincible_mode)
             if lost_element and lost_element != "dead":
                 refresh_active_elements()
                 sync_player_size_to_elements()
                 banners.append(Banner(f"{element_name(lost_element)} LOST", 80))
+
+            if surface_element_stone and surface_element_stone.update(player):
+                collected_element = surface_element_stone.element_id
+                gain_element_charge(collected_element)
+                effects.append(BurstEffect(surface_element_stone.rect.centerx, surface_element_stone.rect.centery, surface_element_stone.color, 14))
+                sounds.play("spore")
+                surface_element_stone = None
+                show_ability_tip(collected_element)
 
             for dead_mushroom in dead_mushrooms:
                 if dead_mushroom.can_rejuvenate(player):
@@ -604,7 +639,7 @@ def main():
         else:
             for enemy in underground_enemies:
                 enemy.update(underground_platforms, [underground_exit_pipe], UNDERGROUND_ROOM.left, UNDERGROUND_ROOM.right)
-            lost_element = handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds, element_max_charges, element_current_charges, element_recharge_timers)
+            lost_element = handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds, element_max_charges, element_current_charges, element_recharge_timers, invincible_mode)
             if lost_element and lost_element != "dead":
                 refresh_active_elements()
                 sync_player_size_to_elements()
@@ -647,14 +682,14 @@ def main():
             level_complete_timer = LEVEL_COMPLETE_TOTAL_FRAMES
             shake_timer = REFINERY_SINK_FRAMES
             player.vel.x = 0
-            banners.append(Banner("LEVEL COMPLETE", 96))
+            banners.append(Banner("BALANCE RESTORED", 96))
             effects.append(BurstEffect(goal.centerx, goal.y + 48, (255, 108, 81), 14))
             sounds.play("complete")
 
         if level_complete_timer > 0:
             exit_progress = level_complete_exit_progress()
             if area == "surface" and not player.on_ground:
-                previous_player_rect = player.update({pygame.K_RIGHT: False, pygame.K_LEFT: False, pygame.K_d: False, pygame.K_a: False, pygame.K_SPACE: False, pygame.K_z: False}, active_colliders, sounds)
+                previous_player_rect = player.update({pygame.K_RIGHT: False, pygame.K_LEFT: False, pygame.K_d: False, pygame.K_a: False, pygame.K_SPACE: False, pygame.K_z: False}, active_colliders, sounds, invincible_mode)
             elif area == "surface" and exit_progress > 0:
                 player.vel.x = PLAYER_SPEED
                 player.facing = 1
@@ -675,9 +710,10 @@ def main():
                 fireballs.clear()
                 fire_pops.clear()
                 element_stone = None
+                surface_element_stone = None
                 ability_tip = None
                 banners.clear()
-                select_message = "ROUND COMPLETE"
+                select_message = "EARTH 1 RESTORED"
                 game_state = "select"
                 camera_x = 0
                 shake_timer = 0

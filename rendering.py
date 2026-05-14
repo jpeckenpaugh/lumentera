@@ -389,8 +389,9 @@ def draw_goal(surface, goal, camera_x):
     pygame.draw.circle(surface, (255, 255, 230), (draw_rect.centerx - 5, goal.y + 15), 8)
 
 
-def draw_hud(surface, font, player):
-    label = f"Spores: {player.coins}   Lives: {player.lives}   Laps: {player.finished_laps}"
+def draw_hud(surface, font, player, level=None):
+    level_name = f"   {level['name']}" if level else ""
+    label = f"Spores: {player.coins}   Lives: {player.lives}   Restored: {player.finished_laps}{level_name}"
     text = font.render(label, True, TEXT)
     surface.blit(text, (20, 16))
 
@@ -563,12 +564,42 @@ def draw_ability_tip(surface, element_id, color, title_font, font, ticks):
         y += 31
 
 
-def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None):
+def draw_story_card(surface, scenery, title_font, font, environment_sprites=None, nature_sprites=None):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
     draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
 
-    title = title_font.render("CHOOSE YOUR HERO", True, TEXT)
+    dim = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    dim.fill((18, 24, 24, 84))
+    surface.blit(dim, (0, 0))
+
+    panel = pygame.Rect(0, 0, 780, 430)
+    panel.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 12)
+    pygame.draw.rect(surface, (255, 248, 218), panel, border_radius=8)
+    pygame.draw.rect(surface, BANNER_EDGE, panel, 5, border_radius=8)
+    pygame.draw.rect(surface, (118, 162, 112), panel.inflate(-24, -24), 2, border_radius=6)
+
+    title = title_font.render(STORY_TITLE, True, TEXT)
+    surface.blit(title, title.get_rect(center=(panel.centerx, panel.top + 62)))
+
+    y = panel.top + 125
+    for paragraph in STORY_LINES:
+        for line in wrap_text(paragraph, font, panel.width - 112):
+            text = font.render(line, True, TEXT)
+            surface.blit(text, text.get_rect(center=(panel.centerx, y)))
+            y += 30
+        y += 12
+
+    prompt = font.render("Enter/Space to continue    F9 debug unlocks all elements", True, BANNER_EDGE)
+    surface.blit(prompt, prompt.get_rect(center=(panel.centerx, panel.bottom - 44)))
+
+
+def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None, invincible=False):
+    draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
+    ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
+    draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
+
+    title = title_font.render("EARTH 1: ROOTWAKE", True, TEXT)
     surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 90)))
 
     if message:
@@ -601,5 +632,18 @@ def draw_character_select(surface, scenery, hero_sprites, selected_index, title_
         pygame.draw.rect(surface, (160, 178, 160), key_rect, 2, border_radius=5)
         surface.blit(key_label, key_label.get_rect(center=key_rect.center))
 
-    prompt = font.render("Left/Right or 1/2 to choose    Enter/Space to start", True, TEXT)
-    surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 500)))
+    option_rect = pygame.Rect(0, 0, 330, 42)
+    option_rect.center = (SCREEN_WIDTH // 2, 500)
+    pygame.draw.rect(surface, (255, 255, 255), option_rect, border_radius=6)
+    pygame.draw.rect(surface, BANNER_EDGE if invincible else (108, 154, 130), option_rect, 3, border_radius=6)
+    box = pygame.Rect(option_rect.left + 18, option_rect.top + 10, 22, 22)
+    pygame.draw.rect(surface, (248, 252, 246), box, border_radius=4)
+    pygame.draw.rect(surface, TEXT, box, 2, border_radius=4)
+    if invincible:
+        pygame.draw.line(surface, BANNER_EDGE, (box.left + 5, box.centery), (box.centerx - 1, box.bottom - 5), 3)
+        pygame.draw.line(surface, BANNER_EDGE, (box.centerx - 1, box.bottom - 5), (box.right - 4, box.top + 5), 3)
+    option_label = font.render("I  Invincible", True, TEXT)
+    surface.blit(option_label, option_label.get_rect(midleft=(box.right + 14, option_rect.centery)))
+
+    prompt = font.render("Left/Right or 1/2 to choose    Enter/Space to start    F9 debug unlock", True, TEXT)
+    surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 558)))

@@ -285,7 +285,7 @@ def player_is_entering_wall_pipe(player, pipe):
     return player.on_ground and vertical_overlap and horizontal_contact
 
 
-def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, element_max_charges=None, element_current_charges=None, element_recharge_timers=None):
+def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, element_max_charges=None, element_current_charges=None, element_recharge_timers=None, invincible=False):
     if player.death_timer > 0:
         return
     for enemy in enemies:
@@ -300,6 +300,12 @@ def handle_enemy_collisions(player, previous_player_rect, enemies, effects, soun
             sounds.play("enemy")
             player.vel.y = JUMP_SPEED * 0.55
             player.rect.bottom = enemy.rect.top
+        elif invincible:
+            player.invincible_timer = max(player.invincible_timer, FPS // 2)
+            player.vel.x = -player.facing * 2.5
+            player.vel.y = min(player.vel.y, -4)
+            effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (175, 232, 246), 6))
+            sounds.play("spore")
         else:
             damage_result = player.hurt(element_max_charges, element_current_charges, element_recharge_timers)
             if isinstance(damage_result, tuple) and damage_result[0] == "element_lost":

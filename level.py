@@ -50,7 +50,7 @@ def make_scenery():
 
     foreground_nature = []
     bush_ranges = []
-    occupied_ranges = [(700, 930), (1590, 1795), (2780, 2990), (4135, 4370), (5395, 5620), (6900, 7350)]
+    occupied_ranges = [(700, 930), (1590, 1795), (2780, 2990), (4135, 4370), (5395, 5620), (6500, 6680), (7160, 7440), (7900, 8350)]
     for x in range(190, LEVEL_WIDTH - 380, 155):
         if any(left <= x <= right for left, right in occupied_ranges):
             continue
@@ -82,14 +82,19 @@ def make_scenery():
             continue
         tree_count = 1 if radius < 240 else 2
         for _ in range(tree_count):
-            offset = rng.randint(-round(radius * 0.58), round(radius * 0.58))
+            tree_index = rng.randrange(5)
+            scale = rng.uniform(0.42, 1.02) * (0.86 if speed > 0.2 else 1)
+            center_bias = max(0.34, 0.62 - scale * 0.26)
+            if tree_index in (1, 3):
+                center_bias *= 0.72
+            offset = rng.randint(-round(radius * center_bias), round(radius * center_bias))
             background_trees.append(
                 {
                     "hill_index": index,
                     "offset": offset,
                     "speed": speed,
-                    "index": rng.randrange(5),
-                    "scale": rng.uniform(0.42, 1.02) * (0.86 if speed > 0.2 else 1),
+                    "index": tree_index,
+                    "scale": scale,
                 }
             )
 
@@ -117,6 +122,8 @@ def make_level():
         pygame.Rect(5030, 450, 145, 24),
         pygame.Rect(5650, 360, 175, 24),
     ]
+    structure_blocks = make_block_pyramid(6540, GROUND_Y, 3) + make_block_pyramid(7240, GROUND_Y, 5)
+    platforms.extend(structure_blocks)
 
     dead_mushrooms = [
         DeadMushroom(330, GROUND_Y),
@@ -142,8 +149,22 @@ def make_level():
         Enemy(4900, 560, -1),
     ]
 
-    goal = pygame.Rect(7050, GROUND_Y - 360, 270, 360)
-    return platforms, dead_mushrooms, enemies, mining_pipes, goal
+    goal = pygame.Rect(8100, GROUND_Y - 360, 270, 360)
+    return platforms, structure_blocks, dead_mushrooms, enemies, mining_pipes, goal
+
+
+def make_block_pyramid(center_x, ground_y, layers):
+    blocks = []
+    width = STRUCTURE_BLOCK_WIDTH
+    height = STRUCTURE_BLOCK_HEIGHT
+    for row in range(layers):
+        count = layers - row
+        row_width = count * width
+        row_left = center_x - row_width / 2
+        top = ground_y - (row + 1) * height
+        for column in range(count):
+            blocks.append(pygame.Rect(round(row_left + column * width), top, width, height))
+    return blocks
 
 
 def make_underground_room():

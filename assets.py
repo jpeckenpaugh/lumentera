@@ -81,13 +81,14 @@ def load_environment_sprites():
         "refinery": "oil_refinery_goal.png",
         "grass": "grass_tile.png",
         "dirt": "dirt_tile.png",
+        "structure_block": "blocks/structure_block.png",
     }
     sprites = {"clouds": [], "hills": []}
     for name, filename in sprite_specs.items():
         sprite_path = ENVIRONMENT_SPRITE_DIR / filename
         if sprite_path.exists():
             image = pygame.image.load(str(sprite_path)).convert_alpha()
-            sprites[name] = trim_alpha(image) if name == "refinery" else image
+            sprites[name] = trim_alpha(image) if name in ("refinery", "structure_block") else image
     cloud_dir = ENVIRONMENT_SPRITE_DIR / "clouds"
     for index in range(1, 7):
         sprite_path = cloud_dir / f"cloud_{index:02}.png"
@@ -132,4 +133,3 @@ def load_hud_sprites():
         if sprite_path.exists():
             sprites[name] = trim_alpha(pygame.image.load(str(sprite_path)).convert_alpha())
     return sprites
-

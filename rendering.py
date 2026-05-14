@@ -92,6 +92,38 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
         pygame.draw.line(surface, (197, 96, 59), (x, draw_rect.centery), (min(x + 20, draw_rect.right), draw_rect.centery), 1)
 
 
+def draw_structure_block(surface, rect, camera_x, sprite=None):
+    draw_rect = rect.move(-camera_x, 0)
+    if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
+        return
+
+    if sprite:
+        block = pygame.transform.smoothscale(sprite, draw_rect.size)
+        surface.blit(block, draw_rect)
+        return
+
+    pygame.draw.rect(surface, STRUCTURE_BLOCK_DARK, draw_rect, border_radius=3)
+    face = draw_rect.inflate(-5, -5)
+    pygame.draw.rect(surface, STRUCTURE_BLOCK, face, border_radius=2)
+
+    top_face = pygame.Rect(face.x, face.y, face.width, max(8, face.height // 4))
+    left_edge = pygame.Rect(face.x, face.y, max(6, face.width // 6), face.height)
+    bottom_edge = pygame.Rect(face.x, face.bottom - max(6, face.height // 6), face.width, max(6, face.height // 6))
+    pygame.draw.rect(surface, STRUCTURE_BLOCK_LIGHT, top_face, border_radius=2)
+    pygame.draw.rect(surface, (203, 112, 76), left_edge, border_radius=2)
+    pygame.draw.rect(surface, (132, 62, 50), bottom_edge, border_radius=2)
+
+    bevel_points = [
+        (draw_rect.left + 4, draw_rect.top + 4),
+        (draw_rect.right - 5, draw_rect.top + 4),
+        (draw_rect.right - 10, draw_rect.top + 10),
+        (draw_rect.left + 9, draw_rect.top + 10),
+    ]
+    pygame.draw.polygon(surface, (248, 174, 112), bevel_points)
+    pygame.draw.line(surface, (92, 43, 39), draw_rect.bottomleft, draw_rect.bottomright, 3)
+    pygame.draw.line(surface, (92, 43, 39), draw_rect.topright, draw_rect.bottomright, 2)
+
+
 def hill_sprite_size(sprite, radius, speed):
     visible_height = round(radius * (0.78 if speed <= 0.2 else 0.72))
     target_height = max(1, visible_height + BACKGROUND_HILL_GROUND_BLEED)

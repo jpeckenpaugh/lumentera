@@ -43,7 +43,7 @@ def main():
     game_state = "select"
     select_message = None
 
-    platforms, dead_mushrooms, enemies, mining_pipes, goal = make_level()
+    platforms, structure_blocks, dead_mushrooms, enemies, mining_pipes, goal = make_level()
     underground_platforms, underground_enemies, underground_entry_pipe, underground_exit_pipe, underground_spawn = make_underground_room()
     surface_entry_pipe = mining_pipes[1]
     surface_exit_pipe = mining_pipes[2]
@@ -182,9 +182,12 @@ def main():
             draw_tree_of_life_base_tufts(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
             draw_tree_of_life(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
             for platform in platforms:
-                draw_platform(target_surface, platform, render_camera_x, scenery, environment_sprites)
+                if platform not in structure_blocks:
+                    draw_platform(target_surface, platform, render_camera_x, scenery, environment_sprites)
             draw_ground_tuft_layer(target_surface, render_camera_x, scenery, nature_sprites)
             draw_foreground_nature(target_surface, render_camera_x, scenery, nature_sprites)
+            for block in structure_blocks:
+                draw_structure_block(target_surface, block, render_camera_x, environment_sprites.get("structure_block"))
             for pipe in mining_pipes:
                 pipe.draw(target_surface, render_camera_x)
             for dead_mushroom in dead_mushrooms:
@@ -394,7 +397,7 @@ def main():
                 elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("fire"):
                         use_ability("fire")
-                        fireballs.append(Fireball(player.rect.centerx + player.facing * 26, player.rect.centery, player.facing))
+                        fireballs.append(Fireball(*player.projectile_origin(), player.facing))
                         sounds.play("enemy")
 
         if game_state == "select":

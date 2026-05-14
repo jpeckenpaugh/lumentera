@@ -206,6 +206,18 @@ class Player:
         overshoot = math.sin(progress * math.pi) * 0.12
         return self.size_animation_from + (self.size_animation_to - self.size_animation_from) * progress + overshoot
 
+    def visual_sprite_size(self):
+        if self.shrink_timer > 0:
+            return max(1, round(PLAYER_BIG_SPRITE_SIZE * self.visual_scale()))
+        return PLAYER_BIG_SPRITE_SIZE if self.is_big else PLAYER_SMALL_SPRITE_SIZE
+
+    def projectile_origin(self):
+        sprite_size = self.visual_sprite_size()
+        return (
+            self.rect.centerx + self.facing * 24,
+            self.rect.bottom + 10 - sprite_size // 2,
+        )
+
     def current_frame_name(self, ticks, level_complete_timer):
         if level_complete_timer > 0:
             if not self.on_ground:
@@ -249,7 +261,7 @@ class Player:
                 flap_scale = 1 + math.sin((1 - self.flap_timer / DOUBLE_JUMP_POSE_FRAMES) * math.pi) * 0.12
                 sprite = pygame.transform.scale(sprite, (round(sprite.get_width() * flap_scale), round(sprite.get_height() * flap_scale)))
             if self.shrink_timer > 0:
-                scaled_size = max(1, round(PLAYER_BIG_SPRITE_SIZE * self.visual_scale()))
+                scaled_size = self.visual_sprite_size()
                 sprite = pygame.transform.scale(sprite, (scaled_size, scaled_size))
             sprite_rect = sprite.get_rect()
             sprite_rect.centerx = draw_rect.centerx

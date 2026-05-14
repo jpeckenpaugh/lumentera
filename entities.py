@@ -914,6 +914,7 @@ class Fireball:
         if self.done:
             return
         self.timer -= 1
+        previous_rect = self.rect.copy()
         self.pos += self.vel
         self.rect.center = (round(self.pos.x), round(self.pos.y))
         if self.timer <= 0:
@@ -924,8 +925,12 @@ class Fireball:
                 fire_pops.append(FirePop(self.rect.centerx, self.rect.centery))
                 self.done = True
                 return
+        hit_rect = self.rect.union(previous_rect).inflate(FIREBALL_ENEMY_HITBOX_PADDING_X * 2, FIREBALL_ENEMY_HITBOX_PADDING_Y * 2)
         for enemy in enemies:
-            if enemy.alive and enemy.defeat_timer == 0 and enemy.blast_timer == 0 and self.rect.colliderect(enemy.rect):
+            enemy_hit_rect = enemy.rect.inflate(FIREBALL_ENEMY_HITBOX_PADDING_X * 2, FIREBALL_ENEMY_HITBOX_PADDING_Y * 2)
+            enemy_hit_rect.top -= FIREBALL_ENEMY_HITBOX_TOP_BONUS
+            enemy_hit_rect.height += FIREBALL_ENEMY_HITBOX_TOP_BONUS
+            if enemy.alive and enemy.defeat_timer == 0 and enemy.blast_timer == 0 and hit_rect.colliderect(enemy_hit_rect):
                 enemy.blast_away(1 if self.vel.x >= 0 else -1)
                 fire_pops.append(FirePop(enemy.rect.centerx, enemy.rect.centery))
                 effects.append(BurstEffect(enemy.rect.centerx, enemy.rect.centery, (255, 108, 81), 8))

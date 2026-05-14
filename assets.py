@@ -82,6 +82,7 @@ def load_environment_sprites():
         "grass": "grass_tile.png",
         "dirt": "dirt_tile.png",
         "structure_block": "blocks/structure_block.png",
+        "gap_wall": "gaps/cave_gap_wall.png",
     }
     sprites = {"clouds": [], "hills": []}
     for name, filename in sprite_specs.items():

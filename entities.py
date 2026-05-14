@@ -61,6 +61,13 @@ class Player:
     def shrink_small(self):
         self.animate_size_to(False)
 
+    def set_size_state(self, is_big):
+        self.is_big = is_big
+        self.health = 2 if is_big else 1
+        self.shrink_timer = 0
+        self.size_animation_from = self.target_visual_scale()
+        self.size_animation_to = self.target_visual_scale()
+
     def reset_position(self, reset_health=True):
         self.rect.topleft = self.spawn
         self.vel.update(0, 0)
@@ -334,6 +341,19 @@ class Enemy:
         elif self.rect.right >= right_bound:
             self.rect.right = right_bound
             self.direction = -1
+
+        for platform in platforms:
+            if platform.top >= self.rect.bottom or platform.bottom <= self.rect.top:
+                continue
+            if not self.rect.colliderect(platform):
+                continue
+            if self.direction > 0:
+                self.rect.right = platform.left
+                self.direction = -1
+            else:
+                self.rect.left = platform.right
+                self.direction = 1
+            break
 
         for pipe in mining_pipes:
             if not self.rect.colliderect(pipe.rect):

@@ -39,6 +39,8 @@ def make_scenery():
     ]
     ground_tufts = []
     for x in range(0, LEVEL_WIDTH + 120, 74):
+        if any(left - 80 <= x <= right + 80 for left, right in GROUND_GAPS):
+            continue
         ground_tufts.append(
             {
                 "x": x,
@@ -50,7 +52,20 @@ def make_scenery():
 
     foreground_nature = []
     bush_ranges = []
-    occupied_ranges = [(700, 930), (1590, 1795), (2780, 2990), (4135, 4370), (5395, 5620), (6500, 6680), (7160, 7440), (7900, 8350)]
+    occupied_ranges = [
+        (700, 930),
+        (1590, 1795),
+        (2460, 2690),
+        (2780, 2990),
+        (3540, 3825),
+        (3840, 4145),
+        (4135, 4370),
+        (5200, 5520),
+        (5395, 5620),
+        (6680, 7005),
+        (7380, 8140),
+        (8500, 9120),
+    ]
     for x in range(190, LEVEL_WIDTH - 380, 155):
         if any(left <= x <= right for left, right in occupied_ranges):
             continue
@@ -110,8 +125,7 @@ def make_scenery():
 
 
 def make_level():
-    platforms = [
-        pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, 110),
+    platforms = make_ground_segments() + [
         pygame.Rect(500, 470, 120, 24),
         pygame.Rect(1110, 360, 210, 24),
         pygame.Rect(1810, 450, 135, 24),
@@ -122,7 +136,11 @@ def make_level():
         pygame.Rect(5030, 450, 145, 24),
         pygame.Rect(5650, 360, 175, 24),
     ]
-    structure_blocks = make_block_pyramid(6540, GROUND_Y, 3) + make_block_pyramid(7240, GROUND_Y, 5)
+    structure_blocks = (
+        make_block_pyramid(2580, GROUND_Y, 3)
+        + make_block_pyramid(5360, GROUND_Y, 5)
+        + make_one_sided_block_pyramid(7540, GROUND_Y, 10)
+    )
     platforms.extend(structure_blocks)
 
     dead_mushrooms = [
@@ -149,8 +167,20 @@ def make_level():
         Enemy(4900, 560, -1),
     ]
 
-    goal = pygame.Rect(8100, GROUND_Y - 360, 270, 360)
+    goal = pygame.Rect(8900, GROUND_Y - 360, 270, 360)
     return platforms, structure_blocks, dead_mushrooms, enemies, mining_pipes, goal
+
+
+def make_ground_segments():
+    segments = []
+    current_x = 0
+    for gap_left, gap_right in sorted(GROUND_GAPS):
+        if gap_left > current_x:
+            segments.append(pygame.Rect(current_x, GROUND_Y, gap_left - current_x, 110))
+        current_x = max(current_x, gap_right)
+    if current_x < LEVEL_WIDTH:
+        segments.append(pygame.Rect(current_x, GROUND_Y, LEVEL_WIDTH - current_x, 110))
+    return segments
 
 
 def make_block_pyramid(center_x, ground_y, layers):
@@ -164,6 +194,20 @@ def make_block_pyramid(center_x, ground_y, layers):
         top = ground_y - (row + 1) * height
         for column in range(count):
             blocks.append(pygame.Rect(round(row_left + column * width), top, width, height))
+    return blocks
+
+
+def make_one_sided_block_pyramid(left_x, ground_y, layers):
+    blocks = []
+    width = STRUCTURE_BLOCK_WIDTH
+    height = STRUCTURE_BLOCK_HEIGHT
+    right_x = left_x + layers * width
+    for row in range(layers):
+        count = layers - row
+        row_left = right_x - count * width
+        top = ground_y - (row + 1) * height
+        for column in range(count):
+            blocks.append(pygame.Rect(row_left + column * width, top, width, height))
     return blocks
 
 

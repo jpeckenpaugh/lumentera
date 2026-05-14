@@ -4,6 +4,8 @@ import pygame
 
 from settings import *
 
+STRUCTURE_BLOCK_SCALE_CACHE = {}
+
 def lerp_color(a, b, amount):
     return tuple(round(a[i] + (b[i] - a[i]) * amount) for i in range(3))
 
@@ -41,10 +43,11 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
     if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
         return
 
+    is_ground = rect.top == GROUND_Y and rect.height >= 100
     if environment_sprites and environment_sprites.get("grass") and environment_sprites.get("dirt"):
         grass = environment_sprites["grass"]
         dirt = environment_sprites["dirt"]
-        if rect.width >= LEVEL_WIDTH:
+        if is_ground:
             grass_height = min(PLATFORM_ART_HEIGHT, rect.height)
             grass_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
             dirt_top = draw_rect.y + round(30 * (PLATFORM_ART_HEIGHT / 72))
@@ -62,7 +65,7 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
         draw_repeating_texture(surface, grass, visual_rect, grass_height)
         return
 
-    if rect.width >= LEVEL_WIDTH:
+    if is_ground:
         pygame.draw.rect(surface, GROUND, draw_rect)
         grass_top = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, 22)
         pygame.draw.rect(surface, (91, 205, 102), grass_top)
@@ -92,13 +95,39 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
         pygame.draw.line(surface, (197, 96, 59), (x, draw_rect.centery), (min(x + 20, draw_rect.right), draw_rect.centery), 1)
 
 
+def draw_ground_gap(surface, gap, camera_x, sprite=None):
+    left, right = gap
+    rect = pygame.Rect(round(left - camera_x), GROUND_Y, right - left, SCREEN_HEIGHT - GROUND_Y)
+    if rect.right < -80 or rect.left > SCREEN_WIDTH + 80:
+        return
+
+    if sprite:
+        draw_repeating_texture(surface, sprite, rect, 180)
+        veil = pygame.Surface(rect.size, pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 58))
+        surface.blit(veil, rect)
+    else:
+        pygame.draw.rect(surface, (16, 18, 24), rect)
+        pygame.draw.rect(surface, (37, 31, 27), rect.inflate(-12, 0))
+    for edge_x, direction in ((rect.left, 1), (rect.right, -1)):
+        pygame.draw.rect(surface, DIRT, (edge_x - 5 if direction < 0 else edge_x, rect.top, 5, rect.height))
+        pygame.draw.line(surface, (86, 54, 38), (edge_x, rect.top), (edge_x, rect.bottom), 2)
+    lip = pygame.Rect(rect.left - 8, rect.top, rect.width + 16, 8)
+    pygame.draw.rect(surface, (74, 48, 36), lip, border_radius=2)
+    pygame.draw.line(surface, (33, 30, 28), lip.bottomleft, lip.bottomright, 2)
+
+
 def draw_structure_block(surface, rect, camera_x, sprite=None):
     draw_rect = rect.move(-camera_x, 0)
     if draw_rect.right < -80 or draw_rect.left > SCREEN_WIDTH + 80:
         return
 
     if sprite:
-        block = pygame.transform.smoothscale(sprite, draw_rect.size)
+        cache_key = (id(sprite), draw_rect.size)
+        block = STRUCTURE_BLOCK_SCALE_CACHE.get(cache_key)
+        if block is None:
+            block = pygame.transform.smoothscale(sprite, draw_rect.size)
+            STRUCTURE_BLOCK_SCALE_CACHE[cache_key] = block
         surface.blit(block, draw_rect)
         return
 

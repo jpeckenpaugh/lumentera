@@ -126,6 +126,9 @@ def main():
     def use_ability(element_id):
         ability_cooldowns[element_id] = ABILITY_COOLDOWN_FRAMES
 
+    def sync_player_size_to_elements():
+        player.set_size_state(bool(active_elements))
+
     def show_ability_tip(element_id):
         nonlocal ability_tip, game_state
         tip_color = next((color for current_id, color in ELEMENTS if current_id == element_id), (255, 232, 128))
@@ -181,6 +184,8 @@ def main():
             sink_progress = level_complete_sink_progress()
             draw_tree_of_life_base_tufts(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
             draw_tree_of_life(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
+            for gap in GROUND_GAPS:
+                draw_ground_gap(target_surface, gap, render_camera_x, environment_sprites.get("gap_wall"))
             for platform in platforms:
                 if platform not in structure_blocks:
                     draw_platform(target_surface, platform, render_camera_x, scenery, environment_sprites)
@@ -331,6 +336,7 @@ def main():
                         player.coins = 0
                         player.lives = 3
                         reset_world(player, dead_mushrooms, enemies)
+                        sync_player_size_to_elements()
                         reset_enemies(underground_enemies)
                         effects.clear()
                         baby_mushrooms.clear()
@@ -581,6 +587,7 @@ def main():
             level_complete_timer -= 1
             if level_complete_timer == 0:
                 reset_world(player, dead_mushrooms, enemies)
+                sync_player_size_to_elements()
                 reset_enemies(underground_enemies)
                 effects.clear()
                 baby_mushrooms.clear()

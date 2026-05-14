@@ -32,7 +32,10 @@ DOUBLE_JUMP_POSE_FRAMES = 16
 MUSHROOM_POUND_SPEED = 22
 EARTHQUAKE_FRAMES = 32
 DOUBLE_JUMP_SPEED = -16.5
-RAIN_CLOUD_FRAMES = 92
+RAIN_CLOUD_FRAMES = 180
+RAIN_CLOUD_RISE_FRAMES = 44
+RAIN_CLOUD_WIDTH = 224
+RAIN_AREA_WIDTH = 168
 FIREBALL_SPEED = 9.0
 FIREBALL_SIZE = 18
 ABILITY_COOLDOWN_FRAMES = FPS * 5
@@ -41,6 +44,9 @@ PLAYER_SPEED = 5.0
 JUMP_SPEED = -18.75
 GRAVITY = 0.75
 MAX_FALL_SPEED = 18
+PLATFORM_ART_HEIGHT = 36
+BACKGROUND_TREE_HILL_SINK = 10
+BACKGROUND_HILL_GROUND_BLEED = 96
 
 ENEMY_SIZE = (34, 30)
 ENEMY_SPEED = 0.75
@@ -51,6 +57,8 @@ MINING_PIPE_SIZE = (95, 78)
 DEAD_MUSHROOM_SIZE = (58, 34)
 BABY_MUSHROOM_SIZE = (54, 48)
 BABY_MUSHROOM_GROUND_OFFSET = 5
+BABY_MUSHROOM_GROWTH_FRAMES = 48
+BABY_MUSHROOM_RAIN_GROWTH_BONUS = 0.5
 SPORE_SIZE = 22
 ELEMENTS = [
     ("fire", (226, 64, 48)),
@@ -87,13 +95,13 @@ HEROES = [
     {
         "id": "mushroom",
         "name": "Mushroom",
-        "frame_dir": BASE_DIR / "assets/sprites/mushroom_hero_frames",
+        "frame_dir": BASE_DIR / "assets/sprites/mushroom_hero_modern_frames",
         "jump_frame": "4_jump.png",
     },
     {
         "id": "turtle",
         "name": "Turtle",
-        "frame_dir": BASE_DIR / "assets/sprites/winged_turtle_frames",
+        "frame_dir": BASE_DIR / "assets/sprites/winged_turtle_modern_frames",
         "jump_frame": "4_jump_flap.png",
     },
 ]
@@ -202,18 +210,17 @@ def trim_alpha(image):
 
 def load_restoration_sprites():
     sprite_specs = {
-        "dead": ("dead_mushroom.png", DEAD_MUSHROOM_SIZE),
-        "baby": ("baby_mushroom.png", BABY_MUSHROOM_SIZE),
-        "spore": ("spore_cluster.png", (SPORE_SIZE, SPORE_SIZE)),
+        "dead": "dead_mushroom.png",
+        "baby": "baby_mushroom.png",
+        "spore": "spore_cluster.png",
     }
     sprites = {}
-    for name, (filename, size) in sprite_specs.items():
+    for name, filename in sprite_specs.items():
         sprite_path = RESTORATION_SPRITE_DIR / filename
         if not sprite_path.exists():
             continue
         image = pygame.image.load(str(sprite_path)).convert_alpha()
-        image = trim_alpha(image)
-        sprites[name] = pygame.transform.smoothscale(image, size)
+        sprites[name] = trim_alpha(image)
     return sprites
 
 
@@ -223,12 +230,22 @@ def load_environment_sprites():
         "grass": "grass_tile.png",
         "dirt": "dirt_tile.png",
     }
-    sprites = {}
+    sprites = {"clouds": [], "hills": []}
     for name, filename in sprite_specs.items():
         sprite_path = ENVIRONMENT_SPRITE_DIR / filename
         if sprite_path.exists():
             image = pygame.image.load(str(sprite_path)).convert_alpha()
             sprites[name] = trim_alpha(image) if name == "refinery" else image
+    cloud_dir = ENVIRONMENT_SPRITE_DIR / "clouds"
+    for index in range(1, 7):
+        sprite_path = cloud_dir / f"cloud_{index:02}.png"
+        if sprite_path.exists():
+            sprites["clouds"].append(trim_alpha(pygame.image.load(str(sprite_path)).convert_alpha()))
+    hill_dir = ENVIRONMENT_SPRITE_DIR / "hills"
+    for index in range(1, 7):
+        sprite_path = hill_dir / f"hill_{index:02}.png"
+        if sprite_path.exists():
+            sprites["hills"].append(trim_alpha(pygame.image.load(str(sprite_path)).convert_alpha()))
     return sprites
 
 
@@ -277,6 +294,9 @@ def make_scenery():
                 "y": 68 + rng.randint(0, 95),
                 "scale": rng.uniform(0.75, 1.25),
                 "speed": rng.uniform(0.22, 0.38),
+                "drift_speed": rng.uniform(6.0, 16.0),
+                "index": rng.randrange(6),
+                "alpha": rng.randint(175, 225),
             }
         )
     hills = [
@@ -294,25 +314,44 @@ def make_scenery():
         (2460, 578, 220, (82, 158, 109), 0.3),
         (3020, 570, 195, (73, 144, 102), 0.3),
     ]
+    ground_tufts = []
+    for x in range(0, LEVEL_WIDTH + 120, 74):
+        ground_tufts.append(
+            {
+                "x": x,
+                "bottom": GROUND_Y + 5,
+                "index": 4,
+                "scale": 0.72,
+            }
+        )
+
     foreground_nature = []
+    bush_ranges = []
     occupied_ranges = [(700, 930), (1590, 1795), (2780, 2990), (4135, 4370), (5395, 5620), (6900, 7350)]
     for x in range(190, LEVEL_WIDTH - 380, 155):
         if any(left <= x <= right for left, right in occupied_ranges):
             continue
-        if rng.random() < 0.58:
+        if rng.random() < 0.34:
+            bush_x = x + rng.randint(-42, 42)
+            bush_index = rng.randrange(4)
+            bush_scale = rng.uniform(0.82, 1.0)
+            bush_widths = (145, 194, 169, 171)
+            half_width = round(bush_widths[bush_index] * bush_scale / 2)
+            bush_range = (bush_x - half_width - 12, bush_x + half_width + 12)
+            if any(bush_range[0] < right and bush_range[1] > left for left, right in bush_ranges):
+                continue
+            bush_ranges.append(bush_range)
             foreground_nature.append(
                 {
-                    "x": x + rng.randint(-42, 42),
+                    "x": bush_x,
                     "bottom": GROUND_Y + rng.randint(0, 3),
-                    "group": "grass" if rng.random() < 0.66 else "bushes",
-                    "index": rng.randrange(5),
-                    "scale": rng.uniform(0.82, 1.16),
+                    "group": "bushes",
+                    "index": bush_index,
+                    "scale": bush_scale,
                 }
             )
             if foreground_nature[-1]["group"] == "bushes":
                 foreground_nature[-1]["bottom"] += 8
-            else:
-                foreground_nature[-1]["bottom"] += 5
 
     background_trees = []
     for index, (x, base_y, radius, _color, speed) in enumerate(hills):
@@ -320,14 +359,14 @@ def make_scenery():
             continue
         tree_count = 1 if radius < 240 else 2
         for _ in range(tree_count):
-            offset = rng.randint(-round(radius * 0.45), round(radius * 0.45))
+            offset = rng.randint(-round(radius * 0.58), round(radius * 0.58))
             background_trees.append(
                 {
-                    "x": x + offset,
-                    "bottom": base_y + rng.randint(8, 24),
+                    "hill_index": index,
+                    "offset": offset,
                     "speed": speed,
                     "index": rng.randrange(5),
-                    "scale": rng.uniform(0.55, 0.9) * (0.88 if speed > 0.2 else 1),
+                    "scale": rng.uniform(0.42, 1.02) * (0.86 if speed > 0.2 else 1),
                 }
             )
 
@@ -336,6 +375,7 @@ def make_scenery():
         "pebbles": pebbles,
         "clouds": clouds,
         "hills": hills,
+        "ground_tufts": ground_tufts,
         "foreground_nature": foreground_nature,
         "background_trees": background_trees,
     }
@@ -937,9 +977,12 @@ class BabyMushroom:
         self.timer = 0
         self.spores_released = False
         self.rain_bonus_released = False
+        self.rain_growth_timer = 0
 
     def update(self):
         self.timer += 1
+        if self.rain_growth_timer > 0:
+            self.rain_growth_timer += 1
 
     def ready_to_release_spores(self):
         return not self.spores_released and self.timer >= 34
@@ -953,6 +996,7 @@ class BabyMushroom:
         if self.rain_bonus_released:
             return []
         self.rain_bonus_released = True
+        self.rain_growth_timer = 1
         return self.make_spores(RAIN_BONUS_SPORES, 0.44)
 
     def make_spores(self, spore_count, spread):
@@ -972,20 +1016,32 @@ class BabyMushroom:
         return spores
 
     def rain_trigger_rect(self):
+        size_multiplier = self.size_multiplier()
         return pygame.Rect(
-            round(self.pos.x - BABY_MUSHROOM_SIZE[0] * 0.45),
-            round(self.pos.y - BABY_MUSHROOM_SIZE[1]),
-            round(BABY_MUSHROOM_SIZE[0] * 0.9),
-            BABY_MUSHROOM_SIZE[1],
+            round(self.pos.x - BABY_MUSHROOM_SIZE[0] * 0.45 * size_multiplier),
+            round(self.pos.y - BABY_MUSHROOM_SIZE[1] * size_multiplier),
+            round(BABY_MUSHROOM_SIZE[0] * 0.9 * size_multiplier),
+            round(BABY_MUSHROOM_SIZE[1] * size_multiplier),
         )
+
+    def size_multiplier(self):
+        if not self.rain_bonus_released:
+            return 1
+        growth = min(1, self.rain_growth_timer / BABY_MUSHROOM_GROWTH_FRAMES)
+        growth = 1 - (1 - growth) ** 3
+        return 1 + BABY_MUSHROOM_RAIN_GROWTH_BONUS * growth
 
     def draw(self, surface, camera_x, sprites):
         sprite = sprites.get("baby") if sprites else None
-        growth = min(1, self.timer / 48)
+        growth = min(1, self.timer / BABY_MUSHROOM_GROWTH_FRAMES)
         growth = 1 - (1 - growth) ** 3
-        wobble = math.sin(min(1, self.timer / 48) * math.pi) * 0.08
-        scale_x = 0.18 + growth * 0.82 + wobble
-        scale_y = 0.12 + growth * 0.88
+        wobble = math.sin(min(1, self.timer / BABY_MUSHROOM_GROWTH_FRAMES) * math.pi) * 0.08
+        rain_wobble = 0
+        if self.rain_growth_timer > 0:
+            rain_wobble = math.sin(min(1, self.rain_growth_timer / BABY_MUSHROOM_GROWTH_FRAMES) * math.pi) * 0.06
+        size_multiplier = self.size_multiplier()
+        scale_x = (0.18 + growth * 0.82 + wobble + rain_wobble) * size_multiplier
+        scale_y = (0.12 + growth * 0.88) * size_multiplier
         draw_bottom = round(self.pos.y + BABY_MUSHROOM_GROUND_OFFSET)
         if sprite:
             width = max(1, round(BABY_MUSHROOM_SIZE[0] * scale_x))
@@ -1032,10 +1088,10 @@ class Spore:
         bob = math.sin(self.timer * 0.18) * 2
         fade = max(0, 1 - self.timer / self.duration)
         if sprite:
-            sprite = sprite.copy()
-            sprite.set_alpha(round(255 * fade))
-            draw_rect = sprite.get_rect(center=(round(self.pos.x - camera_x), round(self.pos.y + bob)))
-            surface.blit(sprite, draw_rect)
+            spore_sprite = pygame.transform.smoothscale(sprite, (SPORE_SIZE, SPORE_SIZE))
+            spore_sprite.set_alpha(round(255 * fade))
+            draw_rect = spore_sprite.get_rect(center=(round(self.pos.x - camera_x), round(self.pos.y + bob)))
+            surface.blit(spore_sprite, draw_rect)
             return
         color = (255, 242, 160)
         pygame.draw.circle(surface, color, (round(self.pos.x - camera_x), round(self.pos.y + bob)), max(1, round(5 * fade)))
@@ -1070,8 +1126,9 @@ class AirGust:
 
 
 class RainCloud:
-    def __init__(self, x, y, rain_bottom):
-        self.pos = pygame.Vector2(x, y)
+    def __init__(self, start_x, start_y, target_x, target_y, rain_bottom):
+        self.start_pos = pygame.Vector2(start_x, start_y)
+        self.target_pos = pygame.Vector2(target_x, target_y)
         self.rain_bottom = rain_bottom
         self.timer = RAIN_CLOUD_FRAMES
         self.duration = RAIN_CLOUD_FRAMES
@@ -1081,31 +1138,80 @@ class RainCloud:
         self.timer -= 1
         self.done = self.timer <= 0
 
+    def progress(self):
+        return 1 - self.timer / self.duration
+
+    def rise_progress(self):
+        return min(1, self.progress() * self.duration / RAIN_CLOUD_RISE_FRAMES)
+
+    def current_pos(self):
+        progress = self.rise_progress()
+        eased = 1 - (1 - progress) ** 3
+        return self.start_pos.lerp(self.target_pos, eased)
+
+    def cloud_scale(self):
+        progress = self.rise_progress()
+        eased = 1 - (1 - progress) ** 3
+        return 0.125 + 0.875 * eased
+
     def rain_rect(self):
+        pos = self.current_pos()
+        scale = self.cloud_scale()
+        width = RAIN_AREA_WIDTH * scale
         return pygame.Rect(
-            round(self.pos.x - 42),
-            round(self.pos.y + 14),
-            84,
-            max(1, round(self.rain_bottom - self.pos.y - 14)),
+            round(pos.x - width / 2),
+            round(pos.y + 28 * scale),
+            round(width),
+            max(1, round(self.rain_bottom - pos.y - 28 * scale)),
         )
 
-    def draw(self, surface, camera_x):
-        alpha = max(0, min(1, self.timer / 22, (self.duration - self.timer) / 14 if self.timer > self.duration - 14 else 1))
-        x = round(self.pos.x - camera_x)
-        y = round(self.pos.y)
-        cloud_alpha = round(220 * alpha)
-        cloud = pygame.Surface((112, 74), pygame.SRCALPHA)
-        for cx, cy, radius in ((26, 36, 18), (49, 27, 25), (75, 37, 20), (52, 45, 29)):
-            pygame.draw.circle(cloud, (235, 242, 246, cloud_alpha), (cx, cy), radius)
-        surface.blit(cloud, (x - 56, y - 42))
+    def draw_raindrop(self, surface, x, y, size, alpha):
+        drop = pygame.Surface((size * 2, size * 3), pygame.SRCALPHA)
+        center_x = size
+        pygame.draw.polygon(
+            drop,
+            (125, 195, 248, alpha),
+            ((center_x, 0), (round(size * 0.35), round(size * 1.45)), (round(size * 1.65), round(size * 1.45))),
+        )
+        pygame.draw.ellipse(drop, (82, 158, 232, alpha), (round(size * 0.28), round(size * 0.9), round(size * 1.44), round(size * 1.85)))
+        pygame.draw.ellipse(drop, (225, 246, 255, round(alpha * 0.72)), (round(size * 0.62), round(size * 0.95), max(2, round(size * 0.36)), max(2, round(size * 0.48))))
+        surface.blit(drop, drop.get_rect(center=(round(x), round(y))))
 
-        rain_alpha = round(190 * alpha)
-        rain_top = y + 22
+    def draw(self, surface, camera_x, cloud_sprites=None):
+        fade = max(0, min(1, self.timer / 34, self.progress() * self.duration / 18))
+        scale = self.cloud_scale()
+        pos = self.current_pos()
+        x = round(pos.x - camera_x)
+        y = round(pos.y)
+        cloud_alpha = round(230 * fade)
+        if cloud_sprites:
+            sprite = cloud_sprites[3 % len(cloud_sprites)]
+            width = max(1, round(RAIN_CLOUD_WIDTH * scale))
+            height = max(1, round(sprite.get_height() * (width / sprite.get_width())))
+            cloud = pygame.transform.smoothscale(sprite, (width, height))
+            cloud.set_alpha(cloud_alpha)
+            surface.blit(cloud, cloud.get_rect(center=(x, y)))
+        else:
+            cloud = pygame.Surface((round(RAIN_CLOUD_WIDTH * scale), round(96 * scale)), pygame.SRCALPHA)
+            for cx, cy, radius in ((52, 49, 36), (98, 34, 50), (150, 50, 40), (104, 65, 58)):
+                pygame.draw.circle(cloud, (235, 242, 246, cloud_alpha), (round(cx * scale), round(cy * scale)), round(radius * scale))
+            surface.blit(cloud, cloud.get_rect(center=(x, y)))
+
+        rain_alpha = round(220 * fade * scale)
+        rain_top = y + round(30 * scale)
         rain_bottom = min(round(self.rain_bottom), SCREEN_HEIGHT + 20)
-        for i, rx in enumerate((-28, -10, 8, 26)):
-            sway = math.sin((self.timer + i * 8) * 0.18) * 3
-            line_x = round(x + rx + sway)
-            pygame.draw.line(surface, (78, 155, 235, rain_alpha), (line_x, rain_top), (line_x - 8, rain_bottom), 3)
+        if rain_alpha <= 0 or rain_bottom <= rain_top:
+            return
+        rain_width = RAIN_AREA_WIDTH * scale
+        for i in range(16):
+            column = (i + 0.5) / 16
+            base_x = x - rain_width / 2 + rain_width * column
+            fall_span = max(1, rain_bottom - rain_top)
+            fall_phase = ((self.duration - self.timer) * (3.4 + (i % 4) * 0.33) + i * 31) % fall_span
+            drop_y = rain_top + fall_phase
+            sway = math.sin((self.duration - self.timer + i * 13) * 0.12) * 4
+            drop_size = 4 + (i % 3)
+            self.draw_raindrop(surface, base_x + sway, drop_y, drop_size, rain_alpha)
 
 
 class FirePop:
@@ -1437,17 +1543,17 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
         grass = environment_sprites["grass"]
         dirt = environment_sprites["dirt"]
         if rect.width >= LEVEL_WIDTH:
-            grass_height = min(72, rect.height)
+            grass_height = min(PLATFORM_ART_HEIGHT, rect.height)
             grass_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
-            dirt_top = draw_rect.y + 30
+            dirt_top = draw_rect.y + round(30 * (PLATFORM_ART_HEIGHT / 72))
             dirt_rect = pygame.Rect(draw_rect.x, dirt_top, draw_rect.width, draw_rect.bottom - dirt_top)
             draw_repeating_texture(surface, dirt, dirt_rect, 88)
             draw_repeating_texture(surface, grass, grass_rect, grass_height)
             return
 
-        grass_height = 72
+        grass_height = PLATFORM_ART_HEIGHT
         visual_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
-        dirt_top = draw_rect.y + 26
+        dirt_top = draw_rect.y + round(26 * (PLATFORM_ART_HEIGHT / 72))
         if dirt_top < visual_rect.bottom:
             dirt_rect = pygame.Rect(draw_rect.x, dirt_top, draw_rect.width, visual_rect.bottom - dirt_top)
             draw_repeating_texture(surface, dirt, dirt_rect, 46)
@@ -1484,20 +1590,65 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
         pygame.draw.line(surface, (197, 96, 59), (x, draw_rect.centery), (min(x + 20, draw_rect.right), draw_rect.centery), 1)
 
 
-def draw_background(surface, camera_x, scenery, nature_sprites=None):
+def hill_sprite_size(sprite, radius, speed):
+    visible_height = round(radius * (0.78 if speed <= 0.2 else 0.72))
+    target_height = max(1, visible_height + BACKGROUND_HILL_GROUND_BLEED)
+    target_width = max(1, round(sprite.get_width() * target_height / sprite.get_height() * 2.25))
+    return target_width, target_height
+
+
+def hill_bottom_y(base_y, radius, speed):
+    return base_y + round(radius * (0.66 if speed <= 0.2 else 0.58)) + BACKGROUND_HILL_GROUND_BLEED
+
+
+def hill_sprite_rect(sprite, center_x, bottom_y, radius, speed):
+    target_width, target_height = hill_sprite_size(sprite, radius, speed)
+    rect = pygame.Rect(0, 0, target_width, target_height)
+    rect.centerx = round(center_x)
+    rect.bottom = round(bottom_y)
+    return rect
+
+
+def draw_background_hill(surface, sprite, center_x, bottom_y, radius, speed):
+    target_width, target_height = hill_sprite_size(sprite, radius, speed)
+    hill = pygame.transform.smoothscale(sprite, (target_width, target_height))
+    rect = hill.get_rect()
+    rect.centerx = round(center_x)
+    rect.bottom = round(bottom_y)
+    surface.blit(hill, rect)
+
+
+def hill_surface_y(sprite, center_x, bottom_y, radius, speed, world_x):
+    rect = hill_sprite_rect(sprite, center_x, bottom_y, radius, speed)
+    local_x = max(0, min(rect.width - 1, round(world_x - rect.left)))
+    target_width, target_height = rect.size
+    scaled = pygame.transform.smoothscale(sprite, (target_width, target_height))
+    for local_y in range(target_height):
+        if scaled.get_at((local_x, local_y)).a > 18:
+            return rect.top + local_y + 3
+    return rect.bottom
+
+
+def draw_background(surface, camera_x, scenery, environment_sprites=None, nature_sprites=None):
     for y in range(SCREEN_HEIGHT):
         amount = y / SCREEN_HEIGHT
         pygame.draw.line(surface, lerp_color(SKY_TOP, SKY_BOTTOM, amount), (0, y), (SCREEN_WIDTH, y))
 
-    for x, base_y, radius, color, speed in scenery["hills"]:
+    hill_sprites = environment_sprites.get("hills") if environment_sprites else None
+    for index, (x, base_y, radius, color, speed) in enumerate(scenery["hills"]):
         draw_x = (x - camera_x * speed) % (LEVEL_WIDTH + 600) - 300
-        pygame.draw.circle(surface, color, (round(draw_x), base_y + radius), radius)
+        if hill_sprites:
+            draw_background_hill(surface, hill_sprites[index % len(hill_sprites)], draw_x, hill_bottom_y(base_y, radius, speed), radius, speed)
+        else:
+            pygame.draw.circle(surface, color, (round(draw_x), base_y + radius), radius)
+        draw_background_trees(surface, camera_x, scenery, environment_sprites, nature_sprites, index)
 
-    draw_background_trees(surface, camera_x, scenery, nature_sprites)
-
+    wind_offset = pygame.time.get_ticks() / 1000
     for cloud in scenery["clouds"]:
-        x = (cloud["x"] - camera_x * cloud["speed"]) % (LEVEL_WIDTH + 500) - 250
-        draw_cloud(surface, round(x), cloud["y"], cloud["scale"])
+        wrap_width = LEVEL_WIDTH + 700
+        x = (cloud["x"] - wind_offset * cloud["drift_speed"] - camera_x * cloud["speed"]) % wrap_width - 350
+        cloud_sprites = environment_sprites.get("clouds") if environment_sprites else None
+        draw_cloud(surface, round(x), cloud["y"], cloud["scale"], cloud_sprites, cloud["index"], cloud["alpha"])
 
 
 def draw_scaled_sprite(surface, sprite, center_x, bottom_y, scale=1, alpha=None):
@@ -1514,14 +1665,26 @@ def draw_scaled_sprite(surface, sprite, center_x, bottom_y, scale=1, alpha=None)
     surface.blit(scaled, rect)
 
 
-def draw_background_trees(surface, camera_x, scenery, nature_sprites=None):
+def draw_background_trees(surface, camera_x, scenery, environment_sprites=None, nature_sprites=None, hill_index=None):
     if not nature_sprites or not nature_sprites.get("trees"):
         return
     trees = nature_sprites["trees"]
+    hill_sprites = environment_sprites.get("hills") if environment_sprites else None
     for tree in scenery.get("background_trees", []):
+        if hill_index is not None and tree.get("hill_index") != hill_index:
+            continue
         sprite = trees[tree["index"] % len(trees)]
-        draw_x = (tree["x"] - camera_x * tree["speed"]) % (LEVEL_WIDTH + 600) - 300
-        draw_scaled_sprite(surface, sprite, draw_x, tree["bottom"], tree["scale"], 210)
+        if hill_sprites and "hill_index" in tree:
+            hill = scenery["hills"][tree["hill_index"]]
+            hill_x, base_y, radius, _color, speed = hill
+            hill_draw_x = (hill_x - camera_x * speed) % (LEVEL_WIDTH + 600) - 300
+            tree_x = hill_draw_x + tree["offset"]
+            hill_sprite = hill_sprites[tree["hill_index"] % len(hill_sprites)]
+            bottom_y = hill_surface_y(hill_sprite, hill_draw_x, hill_bottom_y(base_y, radius, speed), radius, speed, tree_x) + BACKGROUND_TREE_HILL_SINK
+            draw_scaled_sprite(surface, sprite, tree_x, bottom_y, tree["scale"], 210)
+        else:
+            draw_x = (tree["x"] - camera_x * tree["speed"]) % (LEVEL_WIDTH + 600) - 300
+            draw_scaled_sprite(surface, sprite, draw_x, tree["bottom"], tree["scale"], 210)
 
 
 def draw_foreground_nature(surface, camera_x, scenery, nature_sprites=None):
@@ -1536,6 +1699,18 @@ def draw_foreground_nature(surface, camera_x, scenery, nature_sprites=None):
         if draw_x < -420 or draw_x > SCREEN_WIDTH + 420:
             continue
         draw_scaled_sprite(surface, sprite, draw_x, item["bottom"], item["scale"])
+
+
+def draw_ground_tuft_layer(surface, camera_x, scenery, nature_sprites=None):
+    if not nature_sprites or not nature_sprites.get("grass"):
+        return
+    grass_sprites = nature_sprites["grass"]
+    for tuft in scenery.get("ground_tufts", []):
+        draw_x = tuft["x"] - camera_x
+        if draw_x < -120 or draw_x > SCREEN_WIDTH + 120:
+            continue
+        sprite = grass_sprites[tuft["index"] % len(grass_sprites)]
+        draw_scaled_sprite(surface, sprite, draw_x, tuft["bottom"], tuft["scale"])
 
 
 def draw_tree_of_life(surface, goal, camera_x, nature_sprites=None, emerge_progress=0):
@@ -1588,7 +1763,17 @@ def draw_underground_room(surface, environment_sprites=None):
         pygame.draw.circle(surface, (82, 51, 35), (x, floor.top + 11), 3)
 
 
-def draw_cloud(surface, x, y, scale):
+def draw_cloud(surface, x, y, scale, cloud_sprites=None, cloud_index=0, alpha=220):
+    if cloud_sprites:
+        sprite = cloud_sprites[cloud_index % len(cloud_sprites)]
+        width = max(1, round(sprite.get_width() * scale * 0.55))
+        height = max(1, round(sprite.get_height() * scale * 0.55))
+        scaled = pygame.transform.smoothscale(sprite, (width, height))
+        scaled.set_alpha(alpha)
+        rect = scaled.get_rect(center=(x, y))
+        surface.blit(scaled, rect)
+        return
+
     pieces = [(-32, 8, 21), (0, 0, 30), (34, 8, 23), (64, 14, 16)]
     for dx, dy, radius in pieces:
         pygame.draw.circle(surface, (198, 221, 230), (round(x + dx * scale), round(y + dy * scale + 8)), round(radius * scale))
@@ -1738,7 +1923,7 @@ def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprit
 
 
 def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None):
-    draw_background(surface, 0, scenery, nature_sprites)
+    draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
     draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
 
@@ -1927,12 +2112,13 @@ def main():
 
     def render_area(target_surface, render_area, render_camera_x, draw_active_player=True, player_y_offset=0, draw_overlay=True):
         if render_area == "surface":
-            draw_background(target_surface, render_camera_x, scenery, nature_sprites)
+            draw_background(target_surface, render_camera_x, scenery, environment_sprites, nature_sprites)
             sink_progress = level_complete_sink_progress()
             draw_tree_of_life_base_tufts(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
             draw_tree_of_life(target_surface, goal, render_camera_x, nature_sprites, sink_progress)
             for platform in platforms:
                 draw_platform(target_surface, platform, render_camera_x, scenery, environment_sprites)
+            draw_ground_tuft_layer(target_surface, render_camera_x, scenery, nature_sprites)
             draw_foreground_nature(target_surface, render_camera_x, scenery, nature_sprites)
             for pipe in mining_pipes:
                 pipe.draw(target_surface, render_camera_x)
@@ -1962,7 +2148,7 @@ def main():
         for fire_pop in fire_pops:
             fire_pop.draw(target_surface, ability_camera)
         for rain_cloud in rain_clouds:
-            rain_cloud.draw(target_surface, ability_camera)
+            rain_cloud.draw(target_surface, ability_camera, environment_sprites.get("clouds"))
         for air_gust in air_gusts:
             air_gust.draw(target_surface, ability_camera)
         if draw_active_player:
@@ -2127,7 +2313,11 @@ def main():
                     if ability_ready("water"):
                         use_ability("water")
                         rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
-                        rain_clouds.append(RainCloud(player.rect.centerx, player.rect.top - 104, rain_bottom))
+                        start_x = player.rect.centerx - player.facing * 26
+                        start_y = player.rect.centery - 8
+                        target_x = player.rect.centerx
+                        target_y = player.rect.top - 208
+                        rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom))
                         sounds.play("spore")
                 elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("fire"):

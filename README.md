@@ -54,7 +54,9 @@ python -m venv .venv
 This folder currently includes only the sprite frames required by `main.py`:
 
 - `assets/sprites/mushroom_hero_frames`
+- `assets/sprites/mushroom_hero_modern_frames`
 - `assets/sprites/winged_turtle_frames`
+- `assets/sprites/winged_turtle_modern_frames`
 - `assets/sprites/extractor_worker`
 - `assets/sprites/restoration`
 - `assets/sprites/environment`

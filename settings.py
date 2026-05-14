@@ -30,10 +30,14 @@ PLAYER_SMALL_SPRITE_SIZE = 96
 PLAYER_INVINCIBLE_FRAMES = FPS * 2
 PLAYER_SHRINK_FRAMES = 36
 DOUBLE_JUMP_POSE_FRAMES = 16
+AIR_GLIDE_GRAVITY = 0.18
+AIR_GLIDE_MAX_FALL_SPEED = 4.2
+AIR_GLIDE_MIN_FALL_SPEED = 1.0
 MUSHROOM_POUND_SPEED = 22
 EARTHQUAKE_FRAMES = 32
 DOUBLE_JUMP_SPEED = -16.5
 RAIN_CLOUD_FRAMES = 180
+RAIN_CLOUD_LEVEL_EXTRA_FRAMES = 36
 RAIN_CLOUD_RISE_FRAMES = 44
 RAIN_CLOUD_WIDTH = 224
 RAIN_AREA_WIDTH = 168
@@ -45,10 +49,14 @@ FIREBALL_ENEMY_HITBOX_TOP_BONUS = 18
 ABILITY_COOLDOWN_FRAMES = FPS * 5
 ABILITY_DRAIN_FRAMES = 12
 PLAYER_SPEED = 5.0
-PLAYER_RUN_SPEED = 7.4
-RUNNING_START_FRAMES = FPS * 2
+PLAYER_MAX_RUN_SPEED = 10.0
+PLAYER_RUN_ACCEL_INTERVAL_FRAMES = FPS // 2
+PLAYER_RUN_ACCEL_AMOUNT = 0.5
+RUN_CHARGE_LEVEL_1_SPEED = 7.5
+RUN_CHARGE_LEVEL_2_SPEED = 10.0
 JUMP_SPEED = -18.75
-RUNNING_JUMP_SPEED = -22.75
+RUN_CHARGE_LEVEL_1_JUMP_MULTIPLIER = 2 ** 0.5
+RUN_CHARGE_LEVEL_2_JUMP_MULTIPLIER = 3 ** 0.5
 GRAVITY = 0.75
 MAX_FALL_SPEED = 18
 PLATFORM_ART_HEIGHT = 36
@@ -80,7 +88,7 @@ MAX_ELEMENT_CHARGES = 3
 ELEMENT_TIPS = {
     "fire": {
         "title": "Fire Granted",
-        "body": "Press X to launch a fireball in the direction you are facing.",
+        "body": "Press X to launch a fireball. Higher Fire levels pass through more enemies.",
     },
     "earth": {
         "title": "Earth Granted",
@@ -92,7 +100,7 @@ ELEMENT_TIPS = {
     },
     "air": {
         "title": "Air Granted",
-        "body": "Press Space in midair to double jump with a burst of wind.",
+        "body": "Press Space in midair to air jump. Hold Space after the burst to glide.",
     },
 }
 
@@ -122,6 +130,7 @@ RESTORATION_SPRITE_DIR = BASE_DIR / "assets/sprites/restoration"
 ENVIRONMENT_SPRITE_DIR = BASE_DIR / "assets/sprites/environment"
 NATURE_SPRITE_DIR = BASE_DIR / "assets/sprites/nature"
 HUD_SPRITE_DIR = BASE_DIR / "assets/sprites/hud"
+EFFECT_SPRITE_DIR = BASE_DIR / "assets/sprites/effects"
 HEROES = [
     {
         "id": "mushroom",

@@ -25,11 +25,13 @@ class Player:
         self.pending_full_reset = False
         self.facing = 1
         self.glide_timer = 0
+        self.can_glide = False
         self.flap_timer = 0
         self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
         self.run_start_timer = 0
+        self.run_direction = 0
         self.jump_requested = False
 
     def reset_health(self):
@@ -40,11 +42,13 @@ class Player:
         self.size_animation_from = PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
         self.size_animation_to = PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
         self.glide_timer = 0
+        self.can_glide = False
         self.flap_timer = 0
         self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
         self.run_start_timer = 0
+        self.run_direction = 0
         self.jump_requested = False
 
     def target_visual_scale(self):
@@ -78,7 +82,10 @@ class Player:
         self.on_ground = False
         self.death_timer = 0
         self.run_start_timer = 0
+        self.run_direction = 0
         self.jump_requested = False
+        self.can_glide = False
+        self.glide_timer = 0
         if reset_health:
             self.reset_health()
 
@@ -97,8 +104,6 @@ class Player:
             self.invincible_timer -= 1
         if self.shrink_timer > 0:
             self.shrink_timer -= 1
-        if self.glide_timer > 0:
-            self.glide_timer -= 1
         if self.flap_timer > 0:
             self.flap_timer -= 1
         self.pound_impact = False
@@ -112,25 +117,44 @@ class Player:
         self.vel.x = 0
         moving_left = key_down(pygame.K_LEFT) or key_down(pygame.K_a)
         moving_right = key_down(pygame.K_RIGHT) or key_down(pygame.K_d)
-        running = key_down(pygame.K_z)
-        move_speed = PLAYER_RUN_SPEED if running else PLAYER_SPEED
+        move_direction = 0
+        if moving_left and not moving_right:
+            move_direction = -1
+        elif moving_right and not moving_left:
+            move_direction = 1
 
-        if moving_left:
+        if move_direction == 0:
+            self.run_start_timer = 0
+            self.run_direction = 0
+        elif move_direction != self.run_direction:
+            self.run_start_timer = 0
+            self.run_direction = move_direction
+
+        speed_steps = self.run_start_timer // PLAYER_RUN_ACCEL_INTERVAL_FRAMES
+        move_speed = min(PLAYER_MAX_RUN_SPEED, PLAYER_SPEED + speed_steps * PLAYER_RUN_ACCEL_AMOUNT)
+
+        if move_direction < 0:
             self.vel.x = -move_speed
             self.facing = -1
-        if moving_right:
+        elif move_direction > 0:
             self.vel.x = move_speed
             self.facing = 1
-        if self.on_ground and running and self.vel.x != 0:
-            self.run_start_timer = min(RUNNING_START_FRAMES, self.run_start_timer + 1)
-        elif self.on_ground:
-            self.run_start_timer = 0
-        wants_jump = self.jump_requested or key_down(pygame.K_SPACE)
+        if move_direction != 0:
+            max_run_timer = PLAYER_RUN_ACCEL_INTERVAL_FRAMES * int((PLAYER_MAX_RUN_SPEED - PLAYER_SPEED) / PLAYER_RUN_ACCEL_AMOUNT)
+            self.run_start_timer = min(max_run_timer, self.run_start_timer + 1)
+        jump_held = key_down(pygame.K_SPACE)
+        if not jump_held:
+            self.can_glide = False
+            self.glide_timer = 0
+        wants_jump = self.jump_requested or jump_held
         self.jump_requested = False
         if wants_jump and self.on_ground:
-            self.vel.y = RUNNING_JUMP_SPEED if self.run_start_timer >= RUNNING_START_FRAMES else JUMP_SPEED
+            jump_multiplier = self.run_jump_multiplier()
+            self.vel.y = JUMP_SPEED * jump_multiplier
             self.on_ground = False
             self.double_jump_available = True
+            self.can_glide = False
+            self.glide_timer = 0
             sounds.play("jump")
 
         self.rect.x += round(self.vel.x)
@@ -138,8 +162,13 @@ class Player:
 
         if self.ground_pounding:
             self.vel.y = MUSHROOM_POUND_SPEED
+        elif self.can_glide and jump_held and self.vel.y > 0:
+            self.vel.y = min(max(self.vel.y + AIR_GLIDE_GRAVITY, AIR_GLIDE_MIN_FALL_SPEED), AIR_GLIDE_MAX_FALL_SPEED)
+            self.glide_timer += 1
         else:
             self.vel.y = min(self.vel.y + GRAVITY, MAX_FALL_SPEED)
+            if self.glide_timer > 0:
+                self.glide_timer = 0
         self.rect.y += round(self.vel.y)
         self.resolve_vertical(platforms)
 
@@ -168,6 +197,7 @@ class Player:
                     self.vel.y = 0
                     self.on_ground = True
                     self.double_jump_available = True
+                    self.can_glide = False
                     self.glide_timer = 0
                     self.flap_timer = 0
                     if self.ground_pounding:
@@ -199,6 +229,8 @@ class Player:
         if self.on_ground or self.death_timer > 0:
             return False
         self.vel.y = DOUBLE_JUMP_SPEED
+        self.can_glide = True
+        self.glide_timer = 0
         self.flap_timer = DOUBLE_JUMP_POSE_FRAMES
         sounds.play("jump")
         return True
@@ -207,6 +239,7 @@ class Player:
         if self.on_ground or self.death_timer > 0:
             return False
         self.ground_pounding = True
+        self.can_glide = False
         self.glide_timer = 0
         self.flap_timer = 0
         self.vel.x *= 0.35
@@ -223,6 +256,8 @@ class Player:
         self.death_timer = 72
         self.invincible_timer = 0
         self.shrink_timer = 0
+        self.can_glide = False
+        self.glide_timer = 0
         self.vel.update(-2.5, -9)
         return "dead"
 
@@ -253,7 +288,35 @@ class Player:
         )
 
     def run_jump_charged(self):
-        return self.run_start_timer >= RUNNING_START_FRAMES
+        return self.run_charge_level() > 0
+
+    def current_run_speed(self):
+        speed_steps = self.run_start_timer // PLAYER_RUN_ACCEL_INTERVAL_FRAMES
+        return min(PLAYER_MAX_RUN_SPEED, PLAYER_SPEED + speed_steps * PLAYER_RUN_ACCEL_AMOUNT)
+
+    def run_charge_level(self):
+        speed = self.current_run_speed()
+        if speed >= RUN_CHARGE_LEVEL_2_SPEED:
+            return 2
+        if speed >= RUN_CHARGE_LEVEL_1_SPEED:
+            return 1
+        return 0
+
+    def run_jump_multiplier(self):
+        charge_level = self.run_charge_level()
+        if charge_level >= 2:
+            return RUN_CHARGE_LEVEL_2_JUMP_MULTIPLIER
+        if charge_level == 1:
+            return RUN_CHARGE_LEVEL_1_JUMP_MULTIPLIER
+        return 1
+
+    def run_blink_interval(self):
+        charge_level = self.run_charge_level()
+        if charge_level >= 2:
+            return 70
+        if charge_level == 1:
+            return 140
+        return 0
 
     def current_frame_name(self, ticks, level_complete_timer):
         if level_complete_timer > 0:
@@ -306,9 +369,10 @@ class Player:
             if self.death_timer > 0:
                 sprite = pygame.transform.rotate(sprite, math.sin(self.death_timer * 0.22) * 18)
                 sprite_rect = sprite.get_rect(center=sprite_rect.center)
-            if self.run_jump_charged() and self.death_timer == 0:
+            blink_interval = self.run_blink_interval()
+            if blink_interval > 0 and self.death_timer == 0:
                 sprite = sprite.copy()
-                if (ticks // 140) % 2 == 0:
+                if (ticks // blink_interval) % 2 == 0:
                     sprite.set_alpha(128)
             surface.blit(sprite, sprite_rect)
             return
@@ -322,7 +386,8 @@ class Player:
         ]
         pygame.draw.polygon(surface, PLAYER_ACCENT, hat)
         pygame.draw.line(surface, (180, 42, 44), (draw_rect.left, draw_rect.bottom - 2), (draw_rect.right, draw_rect.bottom - 2), 2)
-        if self.run_jump_charged() and self.death_timer == 0 and (ticks // 140) % 2 == 0:
+        blink_interval = self.run_blink_interval()
+        if blink_interval > 0 and self.death_timer == 0 and (ticks // blink_interval) % 2 == 0:
             fade = pygame.Surface(draw_rect.size, pygame.SRCALPHA)
             fade.fill((255, 255, 255, 126))
             surface.blit(fade, draw_rect)
@@ -832,11 +897,14 @@ class AirGust:
         self.pos.y += 0.3
         self.done = self.timer <= 0
 
-    def draw(self, surface, camera_x):
+    def draw(self, surface, camera_x, effect_sprites=None):
         progress = 1 - self.timer / self.duration
-        alpha = max(0, self.timer / self.duration)
+        scale = 0.5 + progress * 0.5
+        alpha = 0.75 - progress * 0.5
         center_x = round(self.pos.x - camera_x)
         center_y = round(self.pos.y)
+        if draw_wind_tornado(surface, camera_x, self.pos.x, self.pos.y - 4, effect_sprites, scale, alpha):
+            return
         for i in range(3):
             width = round(24 + progress * 32 + i * 9)
             height = round(8 + i * 3)
@@ -848,13 +916,29 @@ class AirGust:
             surface.blit(gust, rect)
 
 
+def draw_wind_tornado(surface, camera_x, center_x, top_y, effect_sprites=None, scale=1.0, alpha=1.0):
+    sprite = effect_sprites.get("tornado") if effect_sprites else None
+    if not sprite:
+        return False
+    height = max(1, round(78 * scale))
+    width = max(1, round(height * sprite.get_width() / sprite.get_height()))
+    tornado = pygame.transform.smoothscale(sprite, (width, height))
+    tornado.set_alpha(max(0, min(255, round(255 * alpha))))
+    rect = tornado.get_rect()
+    rect.centerx = round(center_x - camera_x)
+    rect.top = round(top_y)
+    surface.blit(tornado, rect)
+    return True
+
+
 class RainCloud:
-    def __init__(self, start_x, start_y, target_x, target_y, rain_bottom):
+    def __init__(self, start_x, start_y, target_x, target_y, rain_bottom, level=1):
         self.start_pos = pygame.Vector2(start_x, start_y)
         self.target_pos = pygame.Vector2(target_x, target_y)
         self.rain_bottom = rain_bottom
-        self.timer = RAIN_CLOUD_FRAMES
-        self.duration = RAIN_CLOUD_FRAMES
+        self.level = max(1, min(MAX_ELEMENT_CHARGES, level))
+        self.duration = RAIN_CLOUD_FRAMES + (self.level - 1) * RAIN_CLOUD_LEVEL_EXTRA_FRAMES
+        self.timer = self.duration
         self.done = False
 
     def update(self):
@@ -875,7 +959,8 @@ class RainCloud:
     def cloud_scale(self):
         progress = self.rise_progress()
         eased = 1 - (1 - progress) ** 3
-        return 0.125 + 0.875 * eased
+        level_scale = 0.78 + (self.level - 1) * 0.22
+        return (0.125 + 0.875 * eased) * level_scale
 
     def rain_rect(self):
         pos = self.current_pos()
@@ -926,23 +1011,25 @@ class RainCloud:
         if rain_alpha <= 0 or rain_bottom <= rain_top:
             return
         rain_width = RAIN_AREA_WIDTH * scale
-        for i in range(16):
-            column = (i + 0.5) / 16
+        drop_count = 12 + self.level * 4
+        for i in range(drop_count):
+            column = (i + 0.5) / drop_count
             base_x = x - rain_width / 2 + rain_width * column
             fall_span = max(1, rain_bottom - rain_top)
             fall_phase = ((self.duration - self.timer) * (3.4 + (i % 4) * 0.33) + i * 31) % fall_span
             drop_y = rain_top + fall_phase
-            sway = math.sin((self.duration - self.timer + i * 13) * 0.12) * 4
-            drop_size = 4 + (i % 3)
+            sway = math.sin((self.duration - self.timer + i * 13) * 0.12) * (3 + self.level)
+            drop_size = 3 + self.level + (i % 3)
             self.draw_raindrop(surface, base_x + sway, drop_y, drop_size, rain_alpha)
 
 
 class FirePop:
-    def __init__(self, x, y):
+    def __init__(self, x, y, level=1):
         self.pos = pygame.Vector2(x, y)
         self.timer = 18
         self.duration = 18
         self.done = False
+        self.level = max(1, min(MAX_ELEMENT_CHARGES, level))
 
     def update(self):
         self.timer -= 1
@@ -952,7 +1039,7 @@ class FirePop:
         progress = 1 - self.timer / self.duration
         alpha = max(0, round(210 * self.timer / self.duration))
         center = (round(self.pos.x - camera_x), round(self.pos.y))
-        radius = round(7 + progress * 26)
+        radius = round((7 + progress * 26) * (0.85 + self.level * 0.18))
         pop = pygame.Surface((radius * 2 + 8, radius * 2 + 8), pygame.SRCALPHA)
         pop_center = (pop.get_width() // 2, pop.get_height() // 2)
         pygame.draw.circle(pop, (255, 136, 48, alpha), pop_center, radius, 4)
@@ -967,18 +1054,21 @@ class FirePop:
                 pop_center[0] + round(math.cos(angle) * radius * 0.9),
                 pop_center[1] + round(math.sin(angle) * radius * 0.9),
             )
-            pygame.draw.line(pop, (255, 238, 156, alpha), start, end, 2)
+            pygame.draw.line(pop, (255, 238, 156, alpha), start, end, 1 + self.level)
         surface.blit(pop, pop.get_rect(center=center))
 
 
 class Fireball:
-    def __init__(self, x, y, direction):
+    def __init__(self, x, y, direction, enemy_hits=1):
         self.pos = pygame.Vector2(x, y)
         self.vel = pygame.Vector2(FIREBALL_SPEED * direction, 0)
-        self.rect = pygame.Rect(0, 0, FIREBALL_SIZE, FIREBALL_SIZE)
+        self.level = max(1, min(MAX_ELEMENT_CHARGES, enemy_hits))
+        self.size = FIREBALL_SIZE + (self.level - 1) * 6
+        self.rect = pygame.Rect(0, 0, self.size, self.size)
         self.rect.center = (round(x), round(y))
         self.timer = 150
         self.done = False
+        self.enemy_hits_remaining = max(1, enemy_hits)
 
     def update(self, blockers, enemies, effects, fire_pops):
         if self.done:
@@ -992,7 +1082,7 @@ class Fireball:
             return
         for blocker in blockers:
             if self.rect.colliderect(blocker):
-                fire_pops.append(FirePop(self.rect.centerx, self.rect.centery))
+                fire_pops.append(FirePop(self.rect.centerx, self.rect.centery, self.level))
                 self.done = True
                 return
         hit_rect = self.rect.union(previous_rect).inflate(FIREBALL_ENEMY_HITBOX_PADDING_X * 2, FIREBALL_ENEMY_HITBOX_PADDING_Y * 2)
@@ -1002,20 +1092,35 @@ class Fireball:
             enemy_hit_rect.height += FIREBALL_ENEMY_HITBOX_TOP_BONUS
             if enemy.alive and enemy.defeat_timer == 0 and enemy.blast_timer == 0 and hit_rect.colliderect(enemy_hit_rect):
                 enemy.blast_away(1 if self.vel.x >= 0 else -1)
-                fire_pops.append(FirePop(enemy.rect.centerx, enemy.rect.centery))
                 effects.append(BurstEffect(enemy.rect.centerx, enemy.rect.centery, (255, 108, 81), 8))
-                self.done = True
-                return
+                self.enemy_hits_remaining -= 1
+                if self.enemy_hits_remaining <= 0:
+                    fire_pops.append(FirePop(enemy.rect.centerx, enemy.rect.centery, self.level))
+                    self.done = True
+                    return
 
     def draw(self, surface, camera_x):
         draw_x = round(self.pos.x - camera_x)
         draw_y = round(self.pos.y)
-        glow_radius = FIREBALL_SIZE + 8
+        fire_colors = {
+            1: ((255, 92, 42), (255, 214, 92), (255, 112, 42)),
+            2: ((255, 128, 34), (255, 238, 126), (255, 170, 48)),
+            3: ((255, 180, 46), (255, 252, 188), (255, 96, 64)),
+        }
+        outer, core, glow_color = fire_colors[self.level]
+        pulse = 1 + math.sin(pygame.time.get_ticks() * 0.016) * 0.08
+        radius = round(self.size * 0.5 * pulse)
+        glow_radius = self.size + 8 + self.level * 5
         glow = pygame.Surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (255, 112, 42, 80), (glow_radius, glow_radius), glow_radius)
+        pygame.draw.circle(glow, (*glow_color, 52 + self.level * 22), (glow_radius, glow_radius), glow_radius)
         surface.blit(glow, (draw_x - glow_radius, draw_y - glow_radius))
-        pygame.draw.circle(surface, (255, 92, 42, 185), (draw_x, draw_y), FIREBALL_SIZE // 2)
-        pygame.draw.circle(surface, (255, 214, 92, 145), (draw_x - 3, draw_y - 3), FIREBALL_SIZE // 3)
+        for i in range(self.level + 1):
+            angle = pygame.time.get_ticks() * 0.012 + i * math.tau / (self.level + 1)
+            ember_x = draw_x - round(math.cos(angle) * (radius + 6))
+            ember_y = draw_y - round(math.sin(angle) * (radius * 0.45))
+            pygame.draw.circle(surface, (*outer, 110), (ember_x, ember_y), max(2, self.level + 1))
+        pygame.draw.circle(surface, (*outer, 190), (draw_x, draw_y), radius)
+        pygame.draw.circle(surface, (*core, 160), (draw_x - radius // 3, draw_y - radius // 3), max(2, round(radius * 0.58)))
 
 
 class ElementStone:

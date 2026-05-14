@@ -562,9 +562,6 @@ def draw_ability_tip(surface, element_id, color, title_font, font, ticks):
         surface.blit(text_surface, text_surface.get_rect(center=(panel.centerx, y)))
         y += 31
 
-    prompt = font.render("Press Enter or Space to continue", True, BANNER_EDGE)
-    surface.blit(prompt, prompt.get_rect(center=(panel.centerx, panel.bottom - 36)))
-
 
 def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)

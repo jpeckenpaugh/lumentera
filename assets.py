@@ -134,3 +134,15 @@ def load_hud_sprites():
         if sprite_path.exists():
             sprites[name] = trim_alpha(pygame.image.load(str(sprite_path)).convert_alpha())
     return sprites
+
+
+def load_effect_sprites():
+    sprite_specs = {
+        "tornado": "tornado_whirlwind.png",
+    }
+    sprites = {}
+    for name, filename in sprite_specs.items():
+        sprite_path = EFFECT_SPRITE_DIR / filename
+        if sprite_path.exists():
+            sprites[name] = trim_alpha(pygame.image.load(str(sprite_path)).convert_alpha())
+    return sprites

@@ -8,6 +8,7 @@ from assets import (
     PlayerSprites,
     load_enemy_sprites,
     load_environment_sprites,
+    load_effect_sprites,
     load_hud_sprites,
     load_nature_sprites,
     load_restoration_sprites,
@@ -36,6 +37,7 @@ def main():
     enemy_sprites = load_enemy_sprites()
     restoration_sprites = load_restoration_sprites()
     environment_sprites = load_environment_sprites()
+    effect_sprites = load_effect_sprites()
     nature_sprites = load_nature_sprites()
     hud_sprites = load_hud_sprites()
     selected_hero = 0
@@ -100,6 +102,7 @@ def main():
         player.on_ground = False
         player.ground_pounding = False
         player.glide_timer = 0
+        player.can_glide = False
         player.flap_timer = 0
         player.double_jump_available = True
 
@@ -276,10 +279,21 @@ def main():
         for rain_cloud in rain_clouds:
             rain_cloud.draw(target_surface, ability_camera, environment_sprites.get("clouds"))
         for air_gust in air_gusts:
-            air_gust.draw(target_surface, ability_camera)
+            air_gust.draw(target_surface, ability_camera, effect_sprites)
         if draw_active_player:
             saved_y = player.rect.y
             player.rect.y += round(player_y_offset)
+            if player.glide_timer > 0:
+                glide_phase = (player.glide_timer % 34) / 34
+                draw_wind_tornado(
+                    target_surface,
+                    render_camera_x if render_area == "surface" else 0,
+                    player.rect.centerx,
+                    player.rect.bottom - 2,
+                    effect_sprites,
+                    0.62,
+                    0.25 * (1 - glide_phase),
+                )
             player.draw(target_surface, render_camera_x if render_area == "surface" else 0, player_sprites, ticks, level_complete_timer)
             player.rect.y = saved_y
         if draw_overlay:
@@ -458,11 +472,11 @@ def main():
                         start_y = player.rect.centery - 8
                         target_x = player.rect.centerx
                         target_y = player.rect.top - 208
-                        rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom))
+                        rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom, element_max_charges["water"]))
                         sounds.play("spore")
                 elif event.key == pygame.K_x and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("fire") and use_ability("fire"):
-                        fireballs.append(Fireball(*player.projectile_origin(), player.facing))
+                        fireballs.append(Fireball(*player.projectile_origin(), player.facing, element_max_charges["fire"]))
                         sounds.play("enemy")
 
         if game_state == "select":

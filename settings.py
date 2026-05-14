@@ -63,6 +63,24 @@ ELEMENTS = [
     ("air", (175, 232, 246)),
 ]
 ELEMENT_STONE_SIZE = 34
+ELEMENT_TIPS = {
+    "fire": {
+        "title": "Fire Granted",
+        "body": "Press Ctrl to launch a fireball in the direction you are facing.",
+    },
+    "earth": {
+        "title": "Earth Granted",
+        "body": "Press Down while away from pipes to slam the ground and stun nearby enemies.",
+    },
+    "water": {
+        "title": "Water Granted",
+        "body": "Press Up to summon a rain cloud. Rain can revive and grow mushrooms.",
+    },
+    "air": {
+        "title": "Air Granted",
+        "body": "Press Space or W in midair to double jump with a burst of wind.",
+    },
+}
 
 SKY_TOP = (86, 164, 224)
 SKY_BOTTOM = (184, 229, 242)

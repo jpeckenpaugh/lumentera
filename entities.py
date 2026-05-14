@@ -922,11 +922,13 @@ class ElementStone:
         self.rect = pygame.Rect(0, 0, ELEMENT_STONE_SIZE, ELEMENT_STONE_SIZE)
         self.rect.center = center
         self.collected = False
+        self.effect_seed = sum(ord(char) for char in element_id)
 
     def reset(self, element_id=None, color=None):
         if element_id and color:
             self.element_id = element_id
             self.color = color
+            self.effect_seed = sum(ord(char) for char in element_id)
         self.collected = False
 
     def update(self, player, active_elements):
@@ -940,15 +942,93 @@ class ElementStone:
         if self.collected:
             return
         draw_rect = self.rect.move(-camera_x, 0)
-        pulse = 1 + math.sin(ticks * 0.006) * 0.08
+        center = draw_rect.center
+        pulse = 1 + math.sin(ticks * 0.006 + self.effect_seed) * 0.07
         radius = round((ELEMENT_STONE_SIZE // 2) * pulse)
-        glow_radius = radius + 8
+        self.draw_aura(surface, center, radius, ticks)
+        self.draw_element_effects(surface, center, ticks, radius)
+        self.draw_orb(surface, center, radius, ticks)
+
+    def draw_aura(self, surface, center, radius, ticks):
+        pulse = 1 + math.sin(ticks * 0.01 + self.effect_seed * 0.3) * 0.12
+        glow_radius = round((radius + 18) * pulse)
         glow = pygame.Surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (*self.color, 75), (glow_radius, glow_radius), glow_radius)
-        surface.blit(glow, (draw_rect.centerx - glow_radius, draw_rect.centery - glow_radius))
-        pygame.draw.circle(surface, self.color, draw_rect.center, radius)
-        pygame.draw.circle(surface, (255, 232, 128), draw_rect.center, radius, 3)
-        pygame.draw.circle(surface, (255, 255, 245), (draw_rect.centerx - 5, draw_rect.centery - 6), max(2, radius // 4))
+        for step in range(4):
+            layer_radius = glow_radius - step * 5
+            alpha = max(12, 34 - step * 6)
+            pygame.draw.circle(glow, (*self.color, alpha), (glow_radius, glow_radius), layer_radius)
+        surface.blit(glow, (center[0] - glow_radius, center[1] - glow_radius))
+
+        shadow = pygame.Surface((radius * 3, radius), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (0, 0, 0, 52), shadow.get_rect())
+        surface.blit(shadow, (center[0] - radius * 3 // 2, center[1] + radius - 2))
+
+    def draw_element_effects(self, surface, center, ticks, radius):
+        tick_phase = ticks * 0.018
+        if self.element_id == "air":
+            for index in range(3):
+                phase = tick_phase + index * math.tau / 3 + self.effect_seed
+                ring_radius = radius + 10 + index * 3
+                rect = pygame.Rect(0, 0, ring_radius * 2, ring_radius)
+                rect.center = (
+                    round(center[0] + math.cos(phase) * 3),
+                    round(center[1] + math.sin(phase * 1.4) * 5),
+                )
+                start = phase % math.tau
+                pygame.draw.arc(surface, (*self.color, 120), rect, start, start + 1.65, 2)
+            return
+
+        for index in range(7):
+            phase = tick_phase + index * 1.17 + self.effect_seed * 0.1
+            orbit = radius + 8 + (index % 3) * 4
+            x = center[0] + math.cos(phase) * orbit
+            y = center[1] + math.sin(phase * 1.35) * (orbit * 0.65)
+            bob = math.sin(ticks * 0.035 + index) * 3
+            particle_center = (round(x), round(y + bob))
+            if self.element_id == "fire":
+                color = (255, 162, 56, 165)
+                pygame.draw.circle(surface, color, particle_center, 2 + index % 2)
+                pygame.draw.circle(surface, (255, 238, 142, 130), particle_center, 1)
+            elif self.element_id == "earth":
+                color = (122, 220, 92, 150)
+                leaf = [
+                    (particle_center[0], particle_center[1] - 3),
+                    (particle_center[0] + 3, particle_center[1]),
+                    (particle_center[0], particle_center[1] + 3),
+                    (particle_center[0] - 2, particle_center[1]),
+                ]
+                pygame.draw.polygon(surface, color, leaf)
+            elif self.element_id == "water":
+                color = (116, 206, 255, 150)
+                pygame.draw.circle(surface, color, particle_center, 3)
+                pygame.draw.circle(surface, (236, 252, 255, 125), (particle_center[0] - 1, particle_center[1] - 1), 1)
+
+    def draw_orb(self, surface, center, radius, ticks):
+        size = radius * 2 + 12
+        orb = pygame.Surface((size, size), pygame.SRCALPHA)
+        orb_center = (size // 2, size // 2)
+        dark = tuple(max(0, round(channel * 0.44)) for channel in self.color)
+        mid = tuple(min(255, round(channel * 1.04 + 18)) for channel in self.color)
+        light = tuple(min(255, round(channel * 1.34 + 45)) for channel in self.color)
+
+        for step in range(radius, 0, -1):
+            t = 1 - step / radius
+            light_bias = min(1, t * 1.15)
+            color = tuple(round(dark[i] * (1 - light_bias) + mid[i] * light_bias) for i in range(3))
+            offset_x = round(-4 * t)
+            offset_y = round(-5 * t)
+            pygame.draw.circle(orb, (*color, 235), (orb_center[0] + offset_x, orb_center[1] + offset_y), step)
+
+        pygame.draw.circle(orb, (*light, 85), (orb_center[0] - radius // 3, orb_center[1] - radius // 3), radius // 2)
+        pygame.draw.circle(orb, (255, 246, 178, 230), orb_center, radius, 2)
+        pygame.draw.circle(orb, (255, 255, 248, 238), (orb_center[0] - radius // 3, orb_center[1] - radius // 3), max(3, radius // 4))
+        pygame.draw.circle(orb, (255, 255, 255, 130), (orb_center[0] - radius // 2, orb_center[1] - radius // 2), max(1, radius // 8))
+
+        shimmer_angle = ticks * 0.035 + self.effect_seed
+        shimmer_x = orb_center[0] + round(math.cos(shimmer_angle) * radius * 0.45)
+        shimmer_y = orb_center[1] + round(math.sin(shimmer_angle) * radius * 0.28)
+        pygame.draw.circle(orb, (255, 255, 230, 100), (shimmer_x, shimmer_y), max(2, radius // 6))
+        surface.blit(orb, (center[0] - size // 2, center[1] - size // 2))
 
 
 class BurstEffect:
@@ -1012,4 +1092,3 @@ class Banner:
         pygame.draw.rect(surface, BANNER_BG, panel, border_radius=6)
         pygame.draw.rect(surface, BANNER_EDGE, panel, 4, border_radius=6)
         surface.blit(text_surface, rect)
-

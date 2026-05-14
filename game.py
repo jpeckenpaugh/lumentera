@@ -68,6 +68,7 @@ def main():
     active_elements = set()
     ability_cooldowns = {element_id: 0 for element_id, _ in ELEMENTS}
     element_stone = None
+    ability_tip = None
     level_complete_timer = 0
     area = "surface"
     transition_from = None
@@ -124,6 +125,13 @@ def main():
 
     def use_ability(element_id):
         ability_cooldowns[element_id] = ABILITY_COOLDOWN_FRAMES
+
+    def show_ability_tip(element_id):
+        nonlocal ability_tip, game_state
+        tip_color = next((color for current_id, color in ELEMENTS if current_id == element_id), (255, 232, 128))
+        ability_tip = (element_id, tip_color)
+        player.vel.update(0, 0)
+        game_state = "ability_tip"
 
     def draw_player_at(surface, camera, position, clip_rect=None, force_idle=False):
         saved_rect = player.rect.copy()
@@ -291,13 +299,18 @@ def main():
     running = True
     while running:
         ticks = pygame.time.get_ticks()
-        tick_ability_cooldowns()
+        if game_state == "play":
+            tick_ability_cooldowns()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     running = False
+                elif game_state == "ability_tip":
+                    if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        ability_tip = None
+                        game_state = "play"
                 elif game_state == "select":
                     if event.key in (pygame.K_LEFT, pygame.K_a):
                         selected_hero = (selected_hero - 1) % len(HEROES)
@@ -322,6 +335,7 @@ def main():
                         fire_pops.clear()
                         reset_ability_cooldowns()
                         element_stone = None
+                        ability_tip = None
                         banners = [Banner("LEVEL START", 110)]
                         level_complete_timer = 0
                         camera_x = 0
@@ -345,6 +359,7 @@ def main():
                     active_elements.clear()
                     reset_ability_cooldowns()
                     element_stone = None
+                    ability_tip = None
                     banners = [Banner("LEVEL START", 110)]
                     level_complete_timer = 0
                     shake_timer = 0
@@ -416,6 +431,17 @@ def main():
                 transition_target = None
             continue
 
+        if game_state == "ability_tip":
+            if area == "surface":
+                render_area(screen, area, camera_x)
+            else:
+                render_area(screen, area, 0)
+            if ability_tip:
+                draw_ability_tip(screen, ability_tip[0], ability_tip[1], title_font, font, ticks)
+            pygame.display.flip()
+            clock.tick(FPS)
+            continue
+
         keys = pygame.key.get_pressed()
         if (
             game_state == "play"
@@ -453,6 +479,7 @@ def main():
                 active_elements.clear()
                 reset_ability_cooldowns()
                 element_stone = None
+                ability_tip = None
                 banners.clear()
                 level_complete_timer = 0
                 shake_timer = 0
@@ -489,8 +516,10 @@ def main():
                 enemy.update(underground_platforms, [underground_exit_pipe], UNDERGROUND_ROOM.left, UNDERGROUND_ROOM.right)
             handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds)
             if element_stone and element_stone.update(player, active_elements):
+                collected_element = element_stone.element_id
                 effects.append(BurstEffect(element_stone.rect.centerx, element_stone.rect.centery, element_stone.color, 14))
                 sounds.play("spore")
+                show_ability_tip(collected_element)
 
         active_enemies = enemies if area == "surface" else underground_enemies
         for fireball in fireballs:
@@ -549,6 +578,7 @@ def main():
                 fireballs.clear()
                 fire_pops.clear()
                 element_stone = None
+                ability_tip = None
                 banners.clear()
                 select_message = "ROUND COMPLETE"
                 game_state = "select"

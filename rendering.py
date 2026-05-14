@@ -424,6 +424,64 @@ def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprit
         pygame.draw.circle(surface, (184, 122, 60), center, radius, 3)
 
 
+def wrap_text(text, font, max_width):
+    lines = []
+    current = ""
+    for word in text.split():
+        candidate = word if not current else f"{current} {word}"
+        if font.size(candidate)[0] <= max_width:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+def draw_ability_tip(surface, element_id, color, title_font, font, ticks):
+    tip = ELEMENT_TIPS.get(element_id)
+    if not tip:
+        return
+
+    dim = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    dim.fill((8, 10, 18, 138))
+    surface.blit(dim, (0, 0))
+
+    panel = pygame.Rect(0, 0, 560, 270)
+    panel.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+    glow = pygame.Surface((panel.width + 70, panel.height + 70), pygame.SRCALPHA)
+    pygame.draw.rect(glow, (*color, 46), glow.get_rect(), border_radius=18)
+    surface.blit(glow, (panel.x - 35, panel.y - 35))
+
+    pygame.draw.rect(surface, (255, 248, 210), panel, border_radius=8)
+    pygame.draw.rect(surface, BANNER_EDGE, panel, 5, border_radius=8)
+    inner = panel.inflate(-22, -22)
+    pygame.draw.rect(surface, (*color, 44), inner, 2, border_radius=6)
+
+    orb_center = (panel.centerx, panel.top + 56)
+    pulse = 1 + math.sin(ticks * 0.01) * 0.08
+    orb_radius = round(24 * pulse)
+    pygame.draw.circle(surface, (*color, 70), orb_center, orb_radius + 16)
+    pygame.draw.circle(surface, color, orb_center, orb_radius)
+    pygame.draw.circle(surface, (255, 232, 128), orb_center, orb_radius, 3)
+    pygame.draw.circle(surface, (255, 255, 245), (orb_center[0] - 7, orb_center[1] - 8), 7)
+
+    title_surface = title_font.render(tip["title"].upper(), True, TEXT)
+    title_rect = title_surface.get_rect(center=(panel.centerx, panel.top + 111))
+    surface.blit(title_surface, title_rect)
+
+    y = panel.top + 148
+    for line in wrap_text(tip["body"], font, panel.width - 96):
+        text_surface = font.render(line, True, TEXT)
+        surface.blit(text_surface, text_surface.get_rect(center=(panel.centerx, y)))
+        y += 31
+
+    prompt = font.render("Press Enter or Space to continue", True, BANNER_EDGE)
+    surface.blit(prompt, prompt.get_rect(center=(panel.centerx, panel.bottom - 36)))
+
+
 def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
@@ -464,4 +522,3 @@ def draw_character_select(surface, scenery, hero_sprites, selected_index, title_
 
     prompt = font.render("Left/Right or 1/2 to choose    Enter/Space to start", True, TEXT)
     surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 500)))
-

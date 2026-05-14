@@ -243,7 +243,7 @@ def draw_background_trees(surface, camera_x, scenery, environment_sprites=None, 
             hill_draw_x = (hill_x - camera_x * speed) % (LEVEL_WIDTH + 600) - 300
             tree_x = hill_draw_x + tree["offset"]
             hill_sprite = hill_sprites[tree["hill_index"] % len(hill_sprites)]
-            bottom_y = hill_surface_y(hill_sprite, hill_draw_x, hill_bottom_y(base_y, radius, speed), radius, speed, tree_x) + BACKGROUND_TREE_HILL_SINK
+            bottom_y = hill_surface_y(hill_sprite, hill_draw_x, hill_bottom_y(base_y, radius, speed), radius, speed, tree_x) + tree.get("sink", BACKGROUND_TREE_HILL_SINK)
             draw_scaled_sprite(surface, sprite, tree_x, bottom_y, tree["scale"], 210)
         else:
             draw_x = (tree["x"] - camera_x * tree["speed"]) % (LEVEL_WIDTH + 600) - 300
@@ -401,7 +401,7 @@ def draw_liquid_fill(surface, rect, color, fill_ratio, ticks):
     layer = pygame.Surface(rect.size, pygame.SRCALPHA)
     center = (rect.width // 2, round(rect.height * 0.51))
     radius = round(rect.width * 0.35)
-    max_liquid_height = radius * 2 * 0.34
+    max_liquid_height = radius * 2
     liquid_height = max(1, round(max_liquid_height * fill_ratio))
     fill_y = center[1] + radius - liquid_height
     liquid_rect = pygame.Rect(center[0] - radius, fill_y, radius * 2, liquid_height + 2)
@@ -437,7 +437,19 @@ def hud_charge_ratio(cooldown):
     return max(0, min(1, refill_elapsed / refill_frames))
 
 
-def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprites=None, ticks=0):
+def recharge_fill_ratio(current_charges, max_charges, recharge_timer):
+    if max_charges <= 0:
+        return 0
+    if current_charges >= max_charges:
+        return 1
+    base = current_charges / max_charges
+    if recharge_timer <= 0:
+        return base
+    partial = 1 - recharge_timer / ABILITY_COOLDOWN_FRAMES
+    return max(0, min(1, base + partial / max_charges))
+
+
+def draw_element_hud(surface, element_current_charges, element_max_charges, element_recharge_timers=None, hud_sprites=None, ticks=0):
     if hud_sprites and hud_sprites.get("disabled") and hud_sprites.get("bronze"):
         orb_height = 54
         gap = 10
@@ -453,13 +465,17 @@ def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprit
         total_width = len(ELEMENTS) * orb_width + (len(ELEMENTS) - 1) * gap
         start_x = SCREEN_WIDTH - total_width - 18
         top = 9
+        tier_frames = {1: "bronze", 2: "silver", 3: "gold"}
         for index, (element_id, color) in enumerate(ELEMENTS):
-            frame_name = "bronze" if element_id in active_elements else "disabled"
+            current_charges = element_current_charges.get(element_id, 0)
+            max_charges = element_max_charges.get(element_id, 0)
+            recharge_timer = (element_recharge_timers or {}).get(element_id, 0)
+            frame_name = tier_frames.get(max_charges, "disabled")
             frame = frame_cache[frame_name]
             rect = frame.get_rect(topleft=(start_x + index * (orb_width + gap), top))
-            if element_id in active_elements:
-                cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
-                draw_liquid_fill(surface, rect, color, hud_charge_ratio(cooldown), ticks)
+            if max_charges > 0:
+                fill_ratio = recharge_fill_ratio(current_charges, max_charges, recharge_timer) * max_charges / MAX_ELEMENT_CHARGES
+                draw_liquid_fill(surface, rect, color, fill_ratio, ticks)
             surface.blit(frame, rect)
         return
 
@@ -471,17 +487,25 @@ def draw_element_hud(surface, active_elements, ability_cooldowns=None, hud_sprit
     for index, (element_id, color) in enumerate(ELEMENTS):
         center = (start_x + radius + index * (radius * 2 + gap), y)
         pygame.draw.circle(surface, (8, 8, 10), center, radius)
-        if element_id in active_elements:
-            cooldown = ability_cooldowns.get(element_id, 0) if ability_cooldowns else 0
-            fill_ratio = hud_charge_ratio(cooldown)
-            if fill_ratio > 0:
-                diameter = radius * 2
-                fill_layer = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
-                pygame.draw.circle(fill_layer, color, (radius, radius), radius)
-                visible_height = max(1, round(diameter * fill_ratio / 3))
-                source_rect = pygame.Rect(0, diameter - visible_height, diameter, visible_height)
-                surface.blit(fill_layer, (center[0] - radius, center[1] + radius - visible_height), source_rect)
-        pygame.draw.circle(surface, (184, 122, 60), center, radius, 3)
+        current_charges = element_current_charges.get(element_id, 0)
+        max_charges = element_max_charges.get(element_id, 0)
+        recharge_timer = (element_recharge_timers or {}).get(element_id, 0)
+        if max_charges > 0:
+            diameter = radius * 2
+            fill_layer = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
+            pygame.draw.circle(fill_layer, color, (radius, radius), radius)
+            fill_ratio = recharge_fill_ratio(current_charges, max_charges, recharge_timer) * max_charges / MAX_ELEMENT_CHARGES
+            visible_height = max(1, round(diameter * fill_ratio))
+            source_rect = pygame.Rect(0, diameter - visible_height, diameter, visible_height)
+            surface.blit(fill_layer, (center[0] - radius, center[1] + radius - visible_height), source_rect)
+        rim_color = (82, 70, 62)
+        if max_charges == 1:
+            rim_color = (184, 122, 60)
+        elif max_charges == 2:
+            rim_color = (190, 198, 206)
+        elif max_charges >= 3:
+            rim_color = (255, 212, 82)
+        pygame.draw.circle(surface, rim_color, center, radius, 3)
 
 
 def wrap_text(text, font, max_width):

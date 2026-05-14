@@ -66,7 +66,10 @@ def main():
     fireballs = []
     fire_pops = []
     active_elements = set()
-    ability_cooldowns = {element_id: 0 for element_id, _ in ELEMENTS}
+    element_max_charges = {element_id: 0 for element_id, _ in ELEMENTS}
+    element_current_charges = {element_id: 0 for element_id, _ in ELEMENTS}
+    element_recharge_timers = {element_id: 0 for element_id, _ in ELEMENTS}
+    gained_elements_this_round = set()
     element_stone = None
     ability_tip = None
     level_complete_timer = 0
@@ -105,29 +108,79 @@ def main():
 
     def spawn_missing_element_stone():
         nonlocal element_stone
-        remaining = [(element_id, color) for element_id, color in ELEMENTS if element_id not in active_elements]
+        remaining = [
+            (element_id, color)
+            for element_id, color in ELEMENTS
+            if element_id not in gained_elements_this_round and element_max_charges[element_id] < MAX_ELEMENT_CHARGES
+        ]
         if not remaining:
             element_stone = None
             return
         element_id, color = random.choice(remaining)
         element_stone = ElementStone(element_id, color, UNDERGROUND_ROOM.center)
 
-    def reset_ability_cooldowns():
-        for element_id, _ in ELEMENTS:
-            ability_cooldowns[element_id] = 0
-
-    def tick_ability_cooldowns():
-        for element_id in ability_cooldowns:
-            ability_cooldowns[element_id] = max(0, ability_cooldowns[element_id] - 1)
+    def refresh_active_elements():
+        active_elements.clear()
+        active_elements.update(element_id for element_id, charges in element_max_charges.items() if charges > 0)
 
     def ability_ready(element_id):
-        return element_id in active_elements and ability_cooldowns[element_id] == 0
+        return element_current_charges[element_id] > 0
 
     def use_ability(element_id):
-        ability_cooldowns[element_id] = ABILITY_COOLDOWN_FRAMES
+        if element_current_charges[element_id] <= 0:
+            return False
+        element_current_charges[element_id] -= 1
+        if element_current_charges[element_id] < element_max_charges[element_id] and element_recharge_timers[element_id] <= 0:
+            element_recharge_timers[element_id] = ABILITY_COOLDOWN_FRAMES
+        refresh_active_elements()
+        sync_player_size_to_elements()
+        return True
+
+    def clear_element_charges():
+        for element_id in element_max_charges:
+            element_max_charges[element_id] = 0
+            element_current_charges[element_id] = 0
+            element_recharge_timers[element_id] = 0
+        gained_elements_this_round.clear()
+        refresh_active_elements()
+
+    def refill_element_charges():
+        for element_id in element_max_charges:
+            element_current_charges[element_id] = element_max_charges[element_id]
+            element_recharge_timers[element_id] = 0
+
+    def max_element_charges():
+        for element_id in element_max_charges:
+            element_max_charges[element_id] = MAX_ELEMENT_CHARGES
+        refill_element_charges()
+        refresh_active_elements()
+        sync_player_size_to_elements()
 
     def sync_player_size_to_elements():
-        player.set_size_state(bool(active_elements))
+        player.set_size_state(any(charges > 0 for charges in element_max_charges.values()))
+
+    def gain_element_charge(element_id):
+        was_powerless = not any(charges > 0 for charges in element_max_charges.values())
+        element_max_charges[element_id] = min(MAX_ELEMENT_CHARGES, element_max_charges[element_id] + 1)
+        element_current_charges[element_id] = element_max_charges[element_id]
+        element_recharge_timers[element_id] = 0
+        gained_elements_this_round.add(element_id)
+        refresh_active_elements()
+        if was_powerless and element_max_charges[element_id] > 0:
+            player.grow_big()
+
+    def tick_element_recharges():
+        for element_id in element_recharge_timers:
+            if element_max_charges[element_id] <= 0 or element_current_charges[element_id] >= element_max_charges[element_id]:
+                element_recharge_timers[element_id] = 0
+                continue
+            if element_recharge_timers[element_id] <= 0:
+                element_recharge_timers[element_id] = ABILITY_COOLDOWN_FRAMES
+            element_recharge_timers[element_id] -= 1
+            if element_recharge_timers[element_id] <= 0:
+                element_current_charges[element_id] = min(element_max_charges[element_id], element_current_charges[element_id] + 1)
+                if element_current_charges[element_id] < element_max_charges[element_id]:
+                    element_recharge_timers[element_id] = ABILITY_COOLDOWN_FRAMES
 
     def show_ability_tip(element_id):
         nonlocal ability_tip, game_state
@@ -231,7 +284,7 @@ def main():
             player.rect.y = saved_y
         if draw_overlay:
             draw_hud(target_surface, font, player)
-            draw_element_hud(target_surface, active_elements, ability_cooldowns, hud_sprites, ticks)
+            draw_element_hud(target_surface, element_current_charges, element_max_charges, element_recharge_timers, hud_sprites, ticks)
             for banner in banners:
                 banner.draw(target_surface, banner_font)
 
@@ -305,13 +358,13 @@ def main():
         screen.blit(top_layer, (0, round(-view_y)))
         screen.blit(bottom_layer, (0, round(UNDERGROUND_LAYER_Y - view_y)))
         draw_hud(screen, font, player)
-        draw_element_hud(screen, active_elements, ability_cooldowns, hud_sprites, ticks)
+        draw_element_hud(screen, element_current_charges, element_max_charges, element_recharge_timers, hud_sprites, ticks)
 
     running = True
     while running:
         ticks = pygame.time.get_ticks()
-        if game_state == "play":
-            tick_ability_cooldowns()
+        if game_state == "play" and level_complete_timer == 0:
+            tick_element_recharges()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
@@ -331,12 +384,15 @@ def main():
                         selected_hero = 0
                     elif event.key == pygame.K_2:
                         selected_hero = min(1, len(HEROES) - 1)
+                    elif event.key == pygame.K_c:
+                        max_element_charges()
+                        sounds.play("spore")
+                        select_message = "CHEAT: ELEMENTS MAXED"
                     elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
                         player_sprites = hero_sprites[selected_hero]
                         player.coins = 0
                         player.lives = 3
                         reset_world(player, dead_mushrooms, enemies)
-                        sync_player_size_to_elements()
                         reset_enemies(underground_enemies)
                         effects.clear()
                         baby_mushrooms.clear()
@@ -345,7 +401,10 @@ def main():
                         rain_clouds.clear()
                         fireballs.clear()
                         fire_pops.clear()
-                        reset_ability_cooldowns()
+                        gained_elements_this_round.clear()
+                        refill_element_charges()
+                        refresh_active_elements()
+                        sync_player_size_to_elements()
                         element_stone = None
                         ability_tip = None
                         banners = [Banner("LEVEL START", 110)]
@@ -368,8 +427,8 @@ def main():
                     rain_clouds.clear()
                     fireballs.clear()
                     fire_pops.clear()
-                    active_elements.clear()
-                    reset_ability_cooldowns()
+                    clear_element_charges()
+                    sync_player_size_to_elements()
                     element_stone = None
                     ability_tip = None
                     banners = [Banner("LEVEL START", 110)]
@@ -386,13 +445,14 @@ def main():
                 elif event.key in (pygame.K_RIGHT, pygame.K_d) and game_state == "play" and level_complete_timer == 0 and area == "underground":
                     if player_is_entering_wall_pipe(player, underground_exit_pipe):
                         begin_transition("surface")
-                elif event.key in (pygame.K_SPACE, pygame.K_w) and game_state == "play" and level_complete_timer == 0:
-                    if ability_ready("air") and player.try_double_jump(sounds):
+                elif event.key == pygame.K_SPACE and game_state == "play" and level_complete_timer == 0:
+                    if player.on_ground:
+                        player.request_jump()
+                    elif ability_ready("air") and player.try_double_jump(sounds):
                         use_ability("air")
                         air_gusts.append(AirGust(player.rect.centerx, player.rect.bottom + 4))
                 elif event.key == pygame.K_UP and game_state == "play" and level_complete_timer == 0:
-                    if ability_ready("water"):
-                        use_ability("water")
+                    if ability_ready("water") and use_ability("water"):
                         rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
                         start_x = player.rect.centerx - player.facing * 26
                         start_y = player.rect.centery - 8
@@ -400,9 +460,8 @@ def main():
                         target_y = player.rect.top - 208
                         rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom))
                         sounds.play("spore")
-                elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
-                    if ability_ready("fire"):
-                        use_ability("fire")
+                elif event.key == pygame.K_x and game_state == "play" and level_complete_timer == 0:
+                    if ability_ready("fire") and use_ability("fire"):
                         fireballs.append(Fireball(*player.projectile_origin(), player.facing))
                         sounds.play("enemy")
 
@@ -475,8 +534,7 @@ def main():
         if previous_death_timer > 0 and player.death_timer == 0:
             game_over = player.finish_death()
             previous_player_rect = player.rect.copy()
-            active_elements.clear()
-            reset_ability_cooldowns()
+            clear_element_charges()
             if game_over:
                 player.coins = 0
                 player.lives = 3
@@ -490,6 +548,8 @@ def main():
                 rain_clouds.clear()
                 fireballs.clear()
                 fire_pops.clear()
+                gained_elements_this_round.clear()
+                refresh_active_elements()
                 element_stone = None
                 ability_tip = None
                 banners.clear()
@@ -504,8 +564,10 @@ def main():
         if area == "surface":
             for enemy in enemies:
                 enemy.update(platforms, mining_pipes)
-            lost_element = handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, active_elements, ability_cooldowns)
+            lost_element = handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, element_max_charges, element_current_charges, element_recharge_timers)
             if lost_element and lost_element != "dead":
+                refresh_active_elements()
+                sync_player_size_to_elements()
                 banners.append(Banner(f"{element_name(lost_element)} LOST", 80))
 
             for dead_mushroom in dead_mushrooms:
@@ -528,13 +590,14 @@ def main():
         else:
             for enemy in underground_enemies:
                 enemy.update(underground_platforms, [underground_exit_pipe], UNDERGROUND_ROOM.left, UNDERGROUND_ROOM.right)
-            lost_element = handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds, active_elements, ability_cooldowns)
+            lost_element = handle_enemy_collisions(player, previous_player_rect, underground_enemies, effects, sounds, element_max_charges, element_current_charges, element_recharge_timers)
             if lost_element and lost_element != "dead":
+                refresh_active_elements()
+                sync_player_size_to_elements()
                 banners.append(Banner(f"{element_name(lost_element)} LOST", 80))
-            if element_stone and element_stone.update(player, active_elements):
+            if element_stone and element_stone.update(player):
                 collected_element = element_stone.element_id
-                if len(active_elements) == 1:
-                    player.grow_big()
+                gain_element_charge(collected_element)
                 effects.append(BurstEffect(element_stone.rect.centerx, element_stone.rect.centery, element_stone.color, 14))
                 sounds.play("spore")
                 show_ability_tip(collected_element)
@@ -577,7 +640,7 @@ def main():
         if level_complete_timer > 0:
             exit_progress = level_complete_exit_progress()
             if area == "surface" and not player.on_ground:
-                previous_player_rect = player.update({pygame.K_RIGHT: False, pygame.K_LEFT: False, pygame.K_d: False, pygame.K_a: False, pygame.K_SPACE: False, pygame.K_w: False}, active_colliders, sounds)
+                previous_player_rect = player.update({pygame.K_RIGHT: False, pygame.K_LEFT: False, pygame.K_d: False, pygame.K_a: False, pygame.K_SPACE: False, pygame.K_z: False}, active_colliders, sounds)
             elif area == "surface" and exit_progress > 0:
                 player.vel.x = PLAYER_SPEED
                 player.facing = 1
@@ -587,6 +650,7 @@ def main():
             level_complete_timer -= 1
             if level_complete_timer == 0:
                 reset_world(player, dead_mushrooms, enemies)
+                refill_element_charges()
                 sync_player_size_to_elements()
                 reset_enemies(underground_enemies)
                 effects.clear()

@@ -45,7 +45,10 @@ FIREBALL_ENEMY_HITBOX_TOP_BONUS = 18
 ABILITY_COOLDOWN_FRAMES = FPS * 5
 ABILITY_DRAIN_FRAMES = 12
 PLAYER_SPEED = 5.0
+PLAYER_RUN_SPEED = 7.4
+RUNNING_START_FRAMES = FPS * 2
 JUMP_SPEED = -18.75
+RUNNING_JUMP_SPEED = -22.75
 GRAVITY = 0.75
 MAX_FALL_SPEED = 18
 PLATFORM_ART_HEIGHT = 36
@@ -73,10 +76,11 @@ ELEMENTS = [
     ("air", (175, 232, 246)),
 ]
 ELEMENT_STONE_SIZE = 34
+MAX_ELEMENT_CHARGES = 3
 ELEMENT_TIPS = {
     "fire": {
         "title": "Fire Granted",
-        "body": "Press Ctrl to launch a fireball in the direction you are facing.",
+        "body": "Press X to launch a fireball in the direction you are facing.",
     },
     "earth": {
         "title": "Earth Granted",
@@ -88,7 +92,7 @@ ELEMENT_TIPS = {
     },
     "air": {
         "title": "Air Granted",
-        "body": "Press Space or W in midair to double jump with a burst of wind.",
+        "body": "Press Space in midair to double jump with a burst of wind.",
     },
 }
 

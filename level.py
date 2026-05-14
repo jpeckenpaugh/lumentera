@@ -102,6 +102,9 @@ def make_scenery():
             center_bias = max(0.34, 0.62 - scale * 0.26)
             if tree_index in (1, 3):
                 center_bias *= 0.72
+            sink = BACKGROUND_TREE_HILL_SINK + round(scale * 7)
+            if tree_index in (1, 3):
+                sink += 22
             offset = rng.randint(-round(radius * center_bias), round(radius * center_bias))
             background_trees.append(
                 {
@@ -110,6 +113,7 @@ def make_scenery():
                     "speed": speed,
                     "index": tree_index,
                     "scale": scale,
+                    "sink": sink,
                 }
             )
 
@@ -139,6 +143,7 @@ def make_level():
     structure_blocks = (
         make_block_pyramid(2580, GROUND_Y, 3)
         + make_block_pyramid(5360, GROUND_Y, 5)
+        + make_gap_pyramid(GROUND_GAPS[-1], GROUND_Y, 5)
         + make_one_sided_block_pyramid(7540, GROUND_Y, 10)
     )
     platforms.extend(structure_blocks)
@@ -211,6 +216,25 @@ def make_one_sided_block_pyramid(left_x, ground_y, layers):
     return blocks
 
 
+def make_gap_pyramid(gap, ground_y, layers):
+    gap_left, gap_right = gap
+    blocks = []
+    width = STRUCTURE_BLOCK_WIDTH
+    height = STRUCTURE_BLOCK_HEIGHT
+    left_start = gap_left - layers * width
+    for column in range(layers):
+        height_count = column + 1
+        x = left_start + column * width
+        for row in range(height_count):
+            blocks.append(pygame.Rect(x, ground_y - (row + 1) * height, width, height))
+    for column in range(layers):
+        height_count = layers - column
+        x = gap_right + column * width
+        for row in range(height_count):
+            blocks.append(pygame.Rect(x, ground_y - (row + 1) * height, width, height))
+    return blocks
+
+
 def make_underground_room():
     room = UNDERGROUND_ROOM
     platforms = [
@@ -261,7 +285,7 @@ def player_is_entering_wall_pipe(player, pipe):
     return player.on_ground and vertical_overlap and horizontal_contact
 
 
-def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, active_elements=None, ability_cooldowns=None):
+def handle_enemy_collisions(player, previous_player_rect, enemies, effects, sounds, element_max_charges=None, element_current_charges=None, element_recharge_timers=None):
     if player.death_timer > 0:
         return
     for enemy in enemies:
@@ -277,7 +301,7 @@ def handle_enemy_collisions(player, previous_player_rect, enemies, effects, soun
             player.vel.y = JUMP_SPEED * 0.55
             player.rect.bottom = enemy.rect.top
         else:
-            damage_result = player.hurt(active_elements, ability_cooldowns)
+            damage_result = player.hurt(element_max_charges, element_current_charges, element_recharge_timers)
             if isinstance(damage_result, tuple) and damage_result[0] == "element_lost":
                 lost_element = damage_result[1]
                 effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (255, 108, 81), 10))

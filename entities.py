@@ -29,6 +29,8 @@ class Player:
         self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
+        self.run_start_timer = 0
+        self.jump_requested = False
 
     def reset_health(self):
         self.is_big = False
@@ -42,6 +44,8 @@ class Player:
         self.double_jump_available = True
         self.ground_pounding = False
         self.pound_impact = False
+        self.run_start_timer = 0
+        self.jump_requested = False
 
     def target_visual_scale(self):
         return 1 if self.is_big else PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
@@ -73,10 +77,21 @@ class Player:
         self.vel.update(0, 0)
         self.on_ground = False
         self.death_timer = 0
+        self.run_start_timer = 0
+        self.jump_requested = False
         if reset_health:
             self.reset_health()
 
+    def request_jump(self):
+        self.jump_requested = True
+
     def update(self, keys, platforms, sounds):
+        def key_down(key):
+            try:
+                return bool(keys[key])
+            except (KeyError, IndexError, TypeError):
+                return False
+
         previous = self.rect.copy()
         if self.invincible_timer > 0:
             self.invincible_timer -= 1
@@ -95,15 +110,25 @@ class Player:
             return previous
 
         self.vel.x = 0
+        moving_left = key_down(pygame.K_LEFT) or key_down(pygame.K_a)
+        moving_right = key_down(pygame.K_RIGHT) or key_down(pygame.K_d)
+        running = key_down(pygame.K_z)
+        move_speed = PLAYER_RUN_SPEED if running else PLAYER_SPEED
 
-        if keys[pygame.K_LEFT] or keys[pygame.K_a]:
-            self.vel.x = -PLAYER_SPEED
+        if moving_left:
+            self.vel.x = -move_speed
             self.facing = -1
-        if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            self.vel.x = PLAYER_SPEED
+        if moving_right:
+            self.vel.x = move_speed
             self.facing = 1
-        if (keys[pygame.K_SPACE] or keys[pygame.K_w]) and self.on_ground:
-            self.vel.y = JUMP_SPEED
+        if self.on_ground and running and self.vel.x != 0:
+            self.run_start_timer = min(RUNNING_START_FRAMES, self.run_start_timer + 1)
+        elif self.on_ground:
+            self.run_start_timer = 0
+        wants_jump = self.jump_requested or key_down(pygame.K_SPACE)
+        self.jump_requested = False
+        if wants_jump and self.on_ground:
+            self.vel.y = RUNNING_JUMP_SPEED if self.run_start_timer >= RUNNING_START_FRAMES else JUMP_SPEED
             self.on_ground = False
             self.double_jump_available = True
             sounds.play("jump")
@@ -152,26 +177,28 @@ class Player:
                     self.rect.top = platform.bottom
                     self.vel.y = 0
 
-    def hurt(self, active_elements=None, ability_cooldowns=None):
+    def hurt(self, element_max_charges=None, element_current_charges=None, element_recharge_timers=None):
         if self.death_timer > 0 or self.invincible_timer > 0:
             return "blocked"
-        if active_elements:
-            lost_element = random.choice(tuple(active_elements))
-            active_elements.remove(lost_element)
-            if ability_cooldowns is not None:
-                ability_cooldowns[lost_element] = 0
+        charged_elements = [element_id for element_id, charges in (element_max_charges or {}).items() if charges > 0]
+        if charged_elements:
+            lost_element = random.choice(charged_elements)
+            element_max_charges[lost_element] -= 1
+            if element_current_charges is not None:
+                element_current_charges[lost_element] = min(element_current_charges[lost_element], element_max_charges[lost_element])
+            if element_recharge_timers is not None and element_current_charges is not None and element_current_charges[lost_element] >= element_max_charges[lost_element]:
+                element_recharge_timers[lost_element] = 0
             self.invincible_timer = PLAYER_INVINCIBLE_FRAMES
             self.vel.y = min(self.vel.y, -5)
-            if not active_elements:
+            if not any(charges > 0 for charges in element_max_charges.values()):
                 self.shrink_small()
             return "element_lost", lost_element
         return self.die()
 
     def try_double_jump(self, sounds):
-        if self.on_ground or self.death_timer > 0 or not self.double_jump_available:
+        if self.on_ground or self.death_timer > 0:
             return False
         self.vel.y = DOUBLE_JUMP_SPEED
-        self.double_jump_available = False
         self.flap_timer = DOUBLE_JUMP_POSE_FRAMES
         sounds.play("jump")
         return True
@@ -225,6 +252,9 @@ class Player:
             self.rect.bottom + 10 - sprite_size // 2,
         )
 
+    def run_jump_charged(self):
+        return self.run_start_timer >= RUNNING_START_FRAMES
+
     def current_frame_name(self, ticks, level_complete_timer):
         if level_complete_timer > 0:
             if not self.on_ground:
@@ -276,6 +306,10 @@ class Player:
             if self.death_timer > 0:
                 sprite = pygame.transform.rotate(sprite, math.sin(self.death_timer * 0.22) * 18)
                 sprite_rect = sprite.get_rect(center=sprite_rect.center)
+            if self.run_jump_charged() and self.death_timer == 0:
+                sprite = sprite.copy()
+                if (ticks // 140) % 2 == 0:
+                    sprite.set_alpha(128)
             surface.blit(sprite, sprite_rect)
             return
 
@@ -288,6 +322,10 @@ class Player:
         ]
         pygame.draw.polygon(surface, PLAYER_ACCENT, hat)
         pygame.draw.line(surface, (180, 42, 44), (draw_rect.left, draw_rect.bottom - 2), (draw_rect.right, draw_rect.bottom - 2), 2)
+        if self.run_jump_charged() and self.death_timer == 0 and (ticks // 140) % 2 == 0:
+            fade = pygame.Surface(draw_rect.size, pygame.SRCALPHA)
+            fade.fill((255, 255, 255, 126))
+            surface.blit(fade, draw_rect)
 
 
 class Enemy:
@@ -996,11 +1034,10 @@ class ElementStone:
             self.effect_seed = sum(ord(char) for char in element_id)
         self.collected = False
 
-    def update(self, player, active_elements):
+    def update(self, player):
         if self.collected or not self.rect.colliderect(player.rect):
             return False
         self.collected = True
-        active_elements.add(self.element_id)
         return True
 
     def draw(self, surface, camera_x, ticks):

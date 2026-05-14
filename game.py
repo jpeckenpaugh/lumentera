@@ -290,15 +290,19 @@ def main():
             saved_y = player.rect.y
             player.rect.y += round(player_y_offset)
             if player.glide_timer > 0:
-                glide_phase = (player.glide_timer % 34) / 34
+                whirl_phase = player.glide_timer * 0.24
+                whirl_x = math.sin(whirl_phase) * 12
+                whirl_y = math.cos(whirl_phase * 1.15) * 16 + math.sin(whirl_phase * 0.58) * 7
+                whirl_scale = 2.48 * (1 + math.sin(whirl_phase * 1.65) * 0.14)
+                whirl_alpha = 0.42 + math.cos(whirl_phase * 1.65) * 0.08
                 draw_wind_tornado(
                     target_surface,
                     render_camera_x if render_area == "surface" else 0,
-                    player.rect.centerx,
-                    player.rect.bottom - 108,
+                    player.rect.centerx + whirl_x,
+                    player.rect.bottom - 116 + whirl_y,
                     effect_sprites,
-                    2.48,
-                    0.48 * (1 - glide_phase),
+                    whirl_scale,
+                    whirl_alpha,
                 )
             player.draw(target_surface, render_camera_x if render_area == "surface" else 0, player_sprites, ticks, level_complete_timer)
             player.rect.y = saved_y

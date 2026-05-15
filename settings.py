@@ -98,26 +98,34 @@ STORY_LINES = (
 WORLD_DEFINITIONS = {
     "earth": {
         "name": "Earth Kingdom",
-        "creatures": "mushroom citizens",
-        "theme": "death, rebirth, roots, soil memory, and nature reclaiming extraction scars",
+        "hero_id": "tree",
+        "native_form": "Tree Sapling",
+        "creatures": "saplings, roots, and soil keepers",
+        "theme": "nature consuming, recycling, roots, soil memory, and reclaiming extraction scars",
         "element": "earth",
     },
     "water": {
         "name": "Water Kingdom",
-        "creatures": "water turtles and moon-tide creatures",
-        "theme": "rain, tides, cleansing, reflection, and poisoned wetlands",
+        "hero_id": "mushroom",
+        "native_form": "Magic Mushroom",
+        "creatures": "magic mushrooms and moon-tide creatures",
+        "theme": "rain, cleansing, reflection, and poisoned wetlands",
         "element": "water",
     },
     "air": {
         "name": "Air Kingdom",
-        "creatures": "bird citizens",
-        "theme": "breath, migration, song, spores, and smoke-clearing wind",
+        "hero_id": "turtle",
+        "native_form": "Winged Turtle",
+        "creatures": "winged turtles and bird-turtle kin",
+        "theme": "mobility, change, breath, migration, and smoke-clearing wind",
         "element": "air",
     },
     "fire": {
         "name": "Fire Kingdom",
-        "creatures": "wolf and mammal citizens",
-        "theme": "ember, courage, purification, and controlled destruction",
+        "hero_id": "wolf",
+        "native_form": "Golden Wolf Pup",
+        "creatures": "golden wolf pups and ember mammals",
+        "theme": "power, lightning, courage, purification, and controlled destruction",
         "element": "fire",
     },
 }
@@ -133,14 +141,16 @@ for world_id in ELEMENT_ORDER:
                 "name": f"{world['name']} {stage}",
                 "element": world["element"],
                 "element_rank": stage,
+                "hero_id": world["hero_id"],
                 "status": "prototype" if world_id == "earth" and stage == 1 else "placeholder",
             }
         )
 CURRENT_LEVEL_ID = "earth-1"
+LEVEL_TIER_COUNT = 3
 ELEMENT_TIPS = {
     "fire": {
         "title": "Fire Granted",
-        "body": "Press X to launch a fireball. Higher Fire levels pass through more enemies.",
+        "body": "Press Ctrl to launch a fireball. Higher Fire levels pass through more enemies.",
     },
     "earth": {
         "title": "Earth Granted",
@@ -183,17 +193,29 @@ ENVIRONMENT_SPRITE_DIR = BASE_DIR / "assets/sprites/environment"
 NATURE_SPRITE_DIR = BASE_DIR / "assets/sprites/nature"
 HUD_SPRITE_DIR = BASE_DIR / "assets/sprites/hud"
 EFFECT_SPRITE_DIR = BASE_DIR / "assets/sprites/effects"
-HEROES = [
-    {
+HEROES = {
+    "tree": {
+        "id": "tree",
+        "name": "Tree Sapling",
+        "frame_dir": BASE_DIR / "assets/sprites/tree_hero_frames",
+        "jump_frame": "4_jump.png",
+    },
+    "mushroom": {
         "id": "mushroom",
-        "name": "Mushroom",
+        "name": "Magic Mushroom",
         "frame_dir": BASE_DIR / "assets/sprites/mushroom_hero_modern_frames",
         "jump_frame": "4_jump.png",
     },
-    {
+    "turtle": {
         "id": "turtle",
-        "name": "Turtle",
+        "name": "Winged Turtle",
         "frame_dir": BASE_DIR / "assets/sprites/winged_turtle_modern_frames",
         "jump_frame": "4_jump_flap.png",
     },
-]
+    "wolf": {
+        "id": "wolf",
+        "name": "Golden Wolf Pup",
+        "frame_dir": BASE_DIR / "assets/sprites/wolf_hero_frames",
+        "jump_frame": "4_jump.png",
+    },
+}

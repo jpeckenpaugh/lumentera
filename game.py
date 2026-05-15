@@ -33,19 +33,24 @@ def main():
     banner_font = pygame.font.Font(None, 58)
     title_font = pygame.font.Font(None, 66)
     sounds = SoundBank()
-    hero_sprites = [PlayerSprites(hero) for hero in HEROES]
+    hero_sprites = {hero_id: PlayerSprites(hero) for hero_id, hero in HEROES.items()}
     enemy_sprites = load_enemy_sprites()
     restoration_sprites = load_restoration_sprites()
-    environment_sprites = load_environment_sprites()
+    environment_sprite_sets = {world_id: load_environment_sprites(world_id) for world_id in ELEMENT_ORDER}
     effect_sprites = load_effect_sprites()
-    nature_sprites = load_nature_sprites()
+    nature_sprite_sets = {world_id: load_nature_sprites(world_id) for world_id in ELEMENT_ORDER}
     hud_sprites = load_hud_sprites()
-    selected_hero = 0
-    player_sprites = hero_sprites[selected_hero]
     game_state = "story"
     select_message = None
     invincible_mode = False
+    completed_level_ids = set()
+    selected_level_index = 0
     current_level = next(level for level in LEVEL_DEFINITIONS if level["id"] == CURRENT_LEVEL_ID)
+    current_world = WORLD_DEFINITIONS[current_level["world"]]
+    current_hero = HEROES[current_level["hero_id"]]
+    player_sprites = hero_sprites[current_hero["id"]]
+    environment_sprites = environment_sprite_sets[current_level["world"]]
+    nature_sprites = nature_sprite_sets[current_level["world"]]
 
     platforms, structure_blocks, dead_mushrooms, enemies, mining_pipes, goal = make_level()
     underground_platforms, underground_enemies, underground_entry_pipe, underground_exit_pipe, underground_spawn = make_underground_room()
@@ -111,6 +116,38 @@ def main():
 
     def clamp_surface_camera(target_x):
         return max(0, min(target_x - SCREEN_WIDTH // 2, LEVEL_WIDTH - SCREEN_WIDTH))
+
+    def available_level_choices():
+        for stage in range(1, LEVEL_TIER_COUNT + 1):
+            choices = [
+                level
+                for level in LEVEL_DEFINITIONS
+                if level["stage"] == stage and level["id"] not in completed_level_ids
+            ]
+            if choices:
+                return choices
+        return []
+
+    def set_current_level(level):
+        nonlocal current_level, current_world, current_hero, player_sprites, environment_sprites, nature_sprites
+        current_level = level
+        current_world = WORLD_DEFINITIONS[current_level["world"]]
+        current_hero = HEROES[current_level["hero_id"]]
+        player_sprites = hero_sprites[current_hero["id"]]
+        environment_sprites = environment_sprite_sets[current_level["world"]]
+        nature_sprites = nature_sprite_sets[current_level["world"]]
+
+    def sync_selected_level():
+        nonlocal selected_level_index
+        choices = available_level_choices()
+        if not choices:
+            return []
+        selected_level_index %= len(choices)
+        set_current_level(choices[selected_level_index])
+        return choices
+
+    def current_level_start_banner():
+        return f"{current_world['element'].upper()} {current_level['stage']} BEGINS"
 
     def spawn_missing_element_stone():
         nonlocal element_stone
@@ -413,18 +450,24 @@ def main():
                         game_state = "play"
                 elif game_state == "story":
                     if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        sync_selected_level()
                         game_state = "select"
                 elif game_state == "select":
                     if event.key in (pygame.K_LEFT, pygame.K_a):
-                        selected_hero = (selected_hero - 1) % len(HEROES)
+                        choices = available_level_choices()
+                        if choices:
+                            selected_level_index = (selected_level_index - 1) % len(choices)
+                            sync_selected_level()
+                            select_message = None
                     elif event.key in (pygame.K_RIGHT, pygame.K_d):
-                        selected_hero = (selected_hero + 1) % len(HEROES)
-                    elif event.key == pygame.K_1:
-                        selected_hero = 0
-                    elif event.key == pygame.K_2:
-                        selected_hero = min(1, len(HEROES) - 1)
+                        choices = available_level_choices()
+                        if choices:
+                            selected_level_index = (selected_level_index + 1) % len(choices)
+                            sync_selected_level()
+                            select_message = None
                     elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
-                        player_sprites = hero_sprites[selected_hero]
+                        sync_selected_level()
+                        player_sprites = hero_sprites[current_hero["id"]]
                         player.coins = 0
                         player.lives = 3
                         reset_world(player, dead_mushrooms, enemies)
@@ -443,7 +486,7 @@ def main():
                         element_stone = None
                         place_current_level_stone()
                         ability_tip = None
-                        banners = [Banner("ROOTWAKE BEGINS", 110)]
+                        banners = [Banner(current_level_start_banner(), 110)]
                         level_complete_timer = 0
                         camera_x = 0
                         shake_timer = 0
@@ -468,7 +511,7 @@ def main():
                     element_stone = None
                     place_current_level_stone()
                     ability_tip = None
-                    banners = [Banner("ROOTWAKE BEGINS", 110)]
+                    banners = [Banner(current_level_start_banner(), 110)]
                     level_complete_timer = 0
                     shake_timer = 0
                     area = "surface"
@@ -497,7 +540,7 @@ def main():
                         target_y = player.rect.top - 208
                         rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom, element_max_charges["water"]))
                         sounds.play("spore")
-                elif event.key == pygame.K_x and game_state == "play" and level_complete_timer == 0:
+                elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("fire") and use_ability("fire"):
                         fireballs.append(Fireball(*player.projectile_origin(), player.facing, element_max_charges["fire"]))
                         sounds.play("enemy")
@@ -509,7 +552,25 @@ def main():
             continue
 
         if game_state == "select":
-            draw_character_select(screen, scenery, hero_sprites, selected_hero, title_font, font, ticks, environment_sprites, nature_sprites, select_message, invincible_mode)
+            choices = sync_selected_level()
+            draw_world_start(
+                screen,
+                scenery,
+                player_sprites,
+                current_hero,
+                current_level,
+                current_world,
+                title_font,
+                font,
+                ticks,
+                environment_sprites,
+                nature_sprites,
+                select_message,
+                invincible_mode,
+                choices,
+                selected_level_index,
+                len(completed_level_ids),
+            )
             pygame.display.flip()
             clock.tick(FPS)
             continue
@@ -702,6 +763,8 @@ def main():
                 player.vel.x = 0
             level_complete_timer -= 1
             if level_complete_timer == 0:
+                completed_level_ids.add(current_level["id"])
+                completed_level_name = f"{current_world['element'].upper()} LEVEL {current_level['stage']}"
                 reset_world(player, dead_mushrooms, enemies)
                 refill_element_charges()
                 sync_player_size_to_elements()
@@ -717,7 +780,11 @@ def main():
                 surface_element_stone = None
                 ability_tip = None
                 banners.clear()
-                select_message = "EARTH 1 RESTORED"
+                choices = sync_selected_level()
+                if choices:
+                    select_message = f"{completed_level_name} RESTORED"
+                else:
+                    select_message = "ALL BALANCES RESTORED"
                 game_state = "select"
                 camera_x = 0
                 shake_timer = 0

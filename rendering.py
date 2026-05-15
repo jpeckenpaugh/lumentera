@@ -18,22 +18,23 @@ def draw_shadow(surface, center_x, bottom_y, width, height):
     surface.blit(shadow_surface, shadow_rect)
 
 
-def draw_repeating_texture(surface, image, dest_rect, tile_height=None):
+def draw_repeating_texture(surface, image, dest_rect, tile_height=None, overlap=0):
     if not image or dest_rect.width <= 0 or dest_rect.height <= 0:
         return
     tile_height = tile_height or dest_rect.height
     tile_width = max(1, round(image.get_width() * tile_height / image.get_height()))
+    step_x = max(1, tile_width - overlap)
     tile = pygame.transform.smoothscale(image, (tile_width, tile_height))
     saved_clip = surface.get_clip()
     surface.set_clip(dest_rect.clip(surface.get_rect()))
-    first_x = dest_rect.left + math.floor((0 - dest_rect.left) / tile_width) * tile_width
+    first_x = dest_rect.left + math.floor((0 - dest_rect.left) / step_x) * step_x
     first_y = dest_rect.top + math.floor((0 - dest_rect.top) / tile_height) * tile_height
     y = first_y
     while y < dest_rect.bottom:
         x = first_x
         while x < dest_rect.right:
             surface.blit(tile, (x, y))
-            x += tile_width
+            x += step_x
         y += tile_height
     surface.set_clip(saved_clip)
 
@@ -47,22 +48,35 @@ def draw_platform(surface, rect, camera_x, scenery, environment_sprites=None):
     if environment_sprites and environment_sprites.get("grass") and environment_sprites.get("dirt"):
         grass = environment_sprites["grass"]
         dirt = environment_sprites["dirt"]
+        terrain_overlap = environment_sprites.get("terrain_tile_overlap", 0)
+        terrain_surface_raise = environment_sprites.get("terrain_surface_raise", 0)
+        terrain_surface_extra_height = environment_sprites.get("terrain_surface_extra_height", 0)
         if is_ground:
             grass_height = min(PLATFORM_ART_HEIGHT, rect.height)
-            grass_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
+            grass_rect = pygame.Rect(
+                draw_rect.x,
+                draw_rect.y - terrain_surface_raise,
+                draw_rect.width,
+                grass_height + terrain_surface_extra_height,
+            )
             dirt_top = draw_rect.y + round(30 * (PLATFORM_ART_HEIGHT / 72))
             dirt_rect = pygame.Rect(draw_rect.x, dirt_top, draw_rect.width, draw_rect.bottom - dirt_top)
-            draw_repeating_texture(surface, dirt, dirt_rect, 88)
-            draw_repeating_texture(surface, grass, grass_rect, grass_height)
+            draw_repeating_texture(surface, dirt, dirt_rect, 88, terrain_overlap)
+            draw_repeating_texture(surface, grass, grass_rect, grass_rect.height, terrain_overlap)
             return
 
         grass_height = PLATFORM_ART_HEIGHT
-        visual_rect = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, grass_height)
+        visual_rect = pygame.Rect(
+            draw_rect.x,
+            draw_rect.y - terrain_surface_raise,
+            draw_rect.width,
+            grass_height + terrain_surface_extra_height,
+        )
         dirt_top = draw_rect.y + round(26 * (PLATFORM_ART_HEIGHT / 72))
         if dirt_top < visual_rect.bottom:
             dirt_rect = pygame.Rect(draw_rect.x, dirt_top, draw_rect.width, visual_rect.bottom - dirt_top)
-            draw_repeating_texture(surface, dirt, dirt_rect, 46)
-        draw_repeating_texture(surface, grass, visual_rect, grass_height)
+            draw_repeating_texture(surface, dirt, dirt_rect, 46, terrain_overlap)
+        draw_repeating_texture(surface, grass, visual_rect, visual_rect.height, terrain_overlap)
         return
 
     if is_ground:
@@ -253,6 +267,7 @@ def draw_background_trees(surface, camera_x, scenery, environment_sprites=None, 
 def draw_foreground_nature(surface, camera_x, scenery, nature_sprites=None):
     if not nature_sprites:
         return
+    foreground_scale = nature_sprites.get("foreground_scale", 1)
     for item in scenery.get("foreground_nature", []):
         sprites = nature_sprites.get(item["group"], [])
         if not sprites:
@@ -261,19 +276,22 @@ def draw_foreground_nature(surface, camera_x, scenery, nature_sprites=None):
         draw_x = item["x"] - camera_x
         if draw_x < -420 or draw_x > SCREEN_WIDTH + 420:
             continue
-        draw_scaled_sprite(surface, sprite, draw_x, item["bottom"], item["scale"])
+        draw_scaled_sprite(surface, sprite, draw_x, item["bottom"], item["scale"] * foreground_scale)
 
 
 def draw_ground_tuft_layer(surface, camera_x, scenery, nature_sprites=None):
     if not nature_sprites or not nature_sprites.get("grass"):
         return
+    if nature_sprites.get("hide_ground_tufts"):
+        return
     grass_sprites = nature_sprites["grass"]
+    tuft_scale_modifier = nature_sprites.get("ground_tuft_scale", 1)
     for tuft in scenery.get("ground_tufts", []):
         draw_x = tuft["x"] - camera_x
         if draw_x < -120 or draw_x > SCREEN_WIDTH + 120:
             continue
         sprite = grass_sprites[tuft["index"] % len(grass_sprites)]
-        draw_scaled_sprite(surface, sprite, draw_x, tuft["bottom"], tuft["scale"])
+        draw_scaled_sprite(surface, sprite, draw_x, tuft["bottom"], tuft["scale"] * tuft_scale_modifier)
 
 
 def draw_tree_of_life(surface, goal, camera_x, nature_sprites=None, emerge_progress=0):
@@ -594,46 +612,54 @@ def draw_story_card(surface, scenery, title_font, font, environment_sprites=None
     surface.blit(prompt, prompt.get_rect(center=(panel.centerx, panel.bottom - 44)))
 
 
-def draw_character_select(surface, scenery, hero_sprites, selected_index, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None, invincible=False):
+def draw_world_start(surface, scenery, hero_sprite, hero, level, world, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None, invincible=False, available_levels=None, selected_level_index=0, completed_count=0):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
     draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
 
-    title = title_font.render("EARTH 1: ROOTWAKE", True, TEXT)
+    title = title_font.render(f"{world['element'].upper()} LEVEL {level['stage']}", True, TEXT)
     surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 90)))
 
     if message:
         message_text = font.render(message, True, BANNER_EDGE)
         surface.blit(message_text, message_text.get_rect(center=(SCREEN_WIDTH // 2, 140)))
 
-    card_w = 250
-    card_h = 250
-    start_x = SCREEN_WIDTH // 2 - card_w - 48
-    card_y = 185
-    for index, hero in enumerate(HEROES):
-        rect = pygame.Rect(start_x + index * (card_w + 72), card_y, card_w, card_h)
-        selected = index == selected_index
-        pygame.draw.rect(surface, BANNER_BG if selected else (235, 246, 233), rect, border_radius=8)
-        pygame.draw.rect(surface, BANNER_EDGE if selected else (108, 154, 130), rect, 5 if selected else 3, border_radius=8)
+    panel = pygame.Rect(0, 0, 560, 310)
+    panel.center = (SCREEN_WIDTH // 2, 315)
+    pygame.draw.rect(surface, BANNER_BG, panel, border_radius=8)
+    pygame.draw.rect(surface, BANNER_EDGE, panel, 5, border_radius=8)
+    pygame.draw.rect(surface, (118, 162, 112), panel.inflate(-20, -20), 2, border_radius=6)
 
-        sprite = hero_sprites[index].get("idle", 1)
-        if sprite:
-            bob = round(math.sin(ticks / 220) * 5)
-            preview = pygame.transform.scale(sprite, (128, 128))
-            surface.blit(preview, preview.get_rect(center=(rect.centerx, rect.y + 108 + bob)))
+    sprite = hero_sprite.get("idle", 1) if hero_sprite else None
+    if sprite:
+        bob = round(math.sin(ticks / 220) * 5)
+        preview = pygame.transform.scale(sprite, (150, 150))
+        surface.blit(preview, preview.get_rect(center=(panel.centerx, panel.top + 100 + bob)))
 
-        label = font.render(hero["name"], True, TEXT)
-        surface.blit(label, label.get_rect(center=(rect.centerx, rect.bottom - 58)))
+    form_label = font.render(f"Native Form: {hero['name']}", True, TEXT)
+    surface.blit(form_label, form_label.get_rect(center=(panel.centerx, panel.top + 194)))
 
-        key_label = font.render("1" if index == 0 else "2", True, BANNER_EDGE if selected else TEXT)
-        key_rect = pygame.Rect(0, 0, 34, 34)
-        key_rect.center = (rect.centerx, rect.bottom - 24)
-        pygame.draw.rect(surface, (255, 255, 255), key_rect, border_radius=5)
-        pygame.draw.rect(surface, (160, 178, 160), key_rect, 2, border_radius=5)
-        surface.blit(key_label, key_label.get_rect(center=key_rect.center))
+    world_label = font.render(f"{world['name']}    Element: {world['element'].title()}", True, TEXT)
+    surface.blit(world_label, world_label.get_rect(center=(panel.centerx, panel.top + 232)))
+
+    if hero.get("placeholder"):
+        placeholder = font.render("Temporary art placeholder", True, BANNER_EDGE)
+        surface.blit(placeholder, placeholder.get_rect(center=(panel.centerx, panel.top + 268)))
+
+    level_count = len(available_levels or [])
+    if level_count > 1:
+        left = font.render("<", True, BANNER_EDGE)
+        right = font.render(">", True, BANNER_EDGE)
+        surface.blit(left, left.get_rect(center=(panel.left + 34, panel.centery)))
+        surface.blit(right, right.get_rect(center=(panel.right - 34, panel.centery)))
+        choice = font.render(f"Choice {selected_level_index + 1} of {level_count}", True, TEXT)
+        surface.blit(choice, choice.get_rect(center=(panel.centerx, panel.bottom + 28)))
+
+    progress = font.render(f"Restored: {completed_count}/{len(LEVEL_DEFINITIONS)}", True, TEXT)
+    surface.blit(progress, progress.get_rect(center=(SCREEN_WIDTH // 2, 474)))
 
     option_rect = pygame.Rect(0, 0, 330, 42)
-    option_rect.center = (SCREEN_WIDTH // 2, 500)
+    option_rect.center = (SCREEN_WIDTH // 2, 520)
     pygame.draw.rect(surface, (255, 255, 255), option_rect, border_radius=6)
     pygame.draw.rect(surface, BANNER_EDGE if invincible else (108, 154, 130), option_rect, 3, border_radius=6)
     box = pygame.Rect(option_rect.left + 18, option_rect.top + 10, 22, 22)
@@ -645,5 +671,5 @@ def draw_character_select(surface, scenery, hero_sprites, selected_index, title_
     option_label = font.render("I  Invincible", True, TEXT)
     surface.blit(option_label, option_label.get_rect(midleft=(box.right + 14, option_rect.centery)))
 
-    prompt = font.render("Left/Right or 1/2 to choose    Enter/Space to start    F9 debug unlock", True, TEXT)
-    surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 558)))
+    prompt = font.render("Left/Right chooses world    Enter/Space starts    I Invincible    F9 debug", True, TEXT)
+    surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 578)))

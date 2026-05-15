@@ -327,11 +327,21 @@ class Player:
         return 0
 
     def current_frame_name(self, ticks, level_complete_timer):
+        run_sequence = [
+            "run_1",
+            "run_1_idle_blend",
+            "idle",
+            "idle_run_2_blend",
+            "run_2",
+            "run_2_idle_blend",
+            "idle",
+            "idle_run_1_blend",
+        ]
         if level_complete_timer > 0:
             if not self.on_ground:
                 return "jump" if self.vel.y < 0 else "hurt"
             if abs(self.vel.x) > 0:
-                return ["run_1", "idle", "run_2", "idle"][(ticks // 150) % 4]
+                return run_sequence[(ticks // 75) % len(run_sequence)]
             return "victory"
         if self.death_timer > 0:
             return "hurt"
@@ -339,10 +349,12 @@ class Player:
             return "hurt"
         if self.flap_timer > 0:
             return "jump"
+        if self.glide_timer > 0:
+            return "jump"
         if not self.on_ground:
             return "jump" if self.vel.y < 0 else "hurt"
         if abs(self.vel.x) > 0:
-            return ["run_1", "idle", "run_2", "idle"][(ticks // 150) % 4]
+            return run_sequence[(ticks // 75) % len(run_sequence)]
         return "idle"
 
     def draw(self, surface, camera_x, sprites, ticks, level_complete_timer):
@@ -896,29 +908,34 @@ class Spore:
 class AirGust:
     def __init__(self, x, y):
         self.pos = pygame.Vector2(x, y)
-        self.timer = 28
-        self.duration = 28
+        self.timer = 56
+        self.duration = 56
         self.done = False
 
     def update(self):
         self.timer -= 1
-        self.pos.y += 0.3
+        self.pos.y += 1.15
         self.done = self.timer <= 0
 
     def draw(self, surface, camera_x, effect_sprites=None):
         progress = 1 - self.timer / self.duration
-        scale = 0.5 + progress * 0.5
-        alpha = 0.75 - progress * 0.5
+        whirl_phase = progress * math.tau * 1.45
+        whirl_x = math.sin(whirl_phase) * 12
+        whirl_y = math.cos(whirl_phase * 1.15) * 16 + math.sin(whirl_phase * 0.58) * 7
+        growth = 0.5 + progress * 0.5
+        fade = max(0, 1 - progress)
+        scale = 2.48 * growth * (1 + math.sin(whirl_phase * 1.65) * 0.14)
+        alpha = fade * (0.48 + math.cos(whirl_phase * 1.65) * 0.08)
         center_x = round(self.pos.x - camera_x)
         center_y = round(self.pos.y)
-        if draw_wind_tornado(surface, camera_x, self.pos.x, self.pos.y - 4, effect_sprites, scale, alpha):
+        if draw_wind_tornado(surface, camera_x, self.pos.x + whirl_x, self.pos.y - 116 + whirl_y, effect_sprites, scale, alpha):
             return
         for i in range(3):
-            width = round(24 + progress * 32 + i * 9)
-            height = round(8 + i * 3)
+            width = round((64 + progress * 52 + i * 18) * (1 + math.sin(whirl_phase + i) * 0.08))
+            height = round(14 + i * 5)
             rect = pygame.Rect(0, 0, width, height)
-            rect.center = (center_x, center_y + i * 5)
-            color = (235, 250, 255, round(155 * alpha))
+            rect.center = (center_x + round(whirl_x * (0.5 + i * 0.2)), center_y - 42 + round(whirl_y * 0.45) + i * 12)
+            color = (235, 250, 255, max(0, min(255, round(180 * alpha))))
             gust = pygame.Surface(rect.size, pygame.SRCALPHA)
             pygame.draw.ellipse(gust, color, gust.get_rect(), 2)
             surface.blit(gust, rect)

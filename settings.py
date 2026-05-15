@@ -88,7 +88,7 @@ ELEMENT_STONE_SIZE = 34
 MAX_ELEMENT_CHARGES = 3
 DEBUG_UNLOCK_KEY = pygame.K_F9
 INVINCIBLE_TOGGLE_KEY = pygame.K_i
-STORY_TITLE = "THE BROKEN OATH"
+STORY_TITLE = "LUMENTERA: RECLAIM THE LIGHT"
 STORY_LINES = (
     "Prince Pomelo was sworn beneath the Rootstar Tree to guard the old balance.",
     "Instead, he sold the deep rights to MarrowWorks: oil, gold, silver, and sacred Lume.",

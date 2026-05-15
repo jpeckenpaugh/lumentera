@@ -1,10 +1,16 @@
 # Direction Notes
 
+## Working Title
+
+**Lumentera: Reclaim the Light**
+
+Lumentera is the living land of Lume: light held in soil, water, breath, flame, and creature communities. The title frames the game as a restoration quest rather than only a parody inversion.
+
 ## Working Premise
 
-Build a recognizable but legally distinct parody of early platformer storytelling. The player sees the world from the other side of the old myth: mushrooms, turtles, and other forest creatures are not disposable enemies, but communities that were harmed by invading extractors.
+Build a recognizable but legally distinct restoration platformer rooted in the mythos of Lumentera. The player sees the world from the other side of the old platformer myth: creatures and elemental communities are not disposable enemies, but native people harmed by invading extractors.
 
-The tone can be funny, strange, and playful without becoming a direct clone. The target is not a one-to-one replacement for a famous game, but a transformed world that players understand as a genre joke.
+Prince Pomelo broke his pledge to steward the land and sold extraction rights to MarrowWorks. Oil, metals, and sacred Lume are being mined from the four kingdoms, throwing nature out of balance. The tone can be funny, strange, and playful, but the world should feel original and mythic enough to stand on its own.
 
 ## Level 1 Idea
 
@@ -22,9 +28,10 @@ One possible twist is right-to-left traversal for the opening level, as if the p
 
 The prototype now emphasizes a softer painted look rather than NES-style pixel art:
 
-- Modern Mushroom and Winged Turtle hero sprites are active.
-- Sky clouds and background hills use generated painterly sprites.
-- The ground has a continuous grass tuft layer, with bushes placed as larger foreground accents.
+- Native hero forms are assigned by world: Tree Sapling for Earth, Magic Mushroom for Water, Winged Turtle for Air, and Golden Wolf Pup for Fire.
+- The first target is Level 1 in each world before the Level 2 tier opens.
+- Water, Air, and Fire now use generated painterly world-specific sprite sets rather than palette-only variants.
+- Earth uses rooted/recycling nature, Water uses aquatic reef/moon imagery, Air uses treetop/above-cloud imagery, and Fire uses pale Sahara/desert imagery.
 - Restoration sprites have been upgraded from pixel art to cleaner high-resolution source art.
 - The Water spell is now a more expressive restoration action: the cloud emerges from the player, grows upward, rains over a wider area, and can grow baby mushrooms further.
 

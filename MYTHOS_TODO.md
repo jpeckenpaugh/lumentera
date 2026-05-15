@@ -1,7 +1,11 @@
 # Mythos And Element Roadmap
 
+Working title: **Lumentera: Reclaim the Light**
+
 ## Core Mythos
 
+- [x] Adopt `Lumentera: Reclaim the Light` as the current working name.
+  - Note: Lumentera frames the setting as the living land of Lume/light, while Reclaim the Light names the restoration arc against MarrowWorks extraction.
 - [x] Establish Prince Pomelo as the royal steward who betrayed the old covenant to protect the mystic kingdom.
   - Note: first implementation pass will name him in a short opening story card.
 - [x] Establish MarrowWorks as the extraction company invited into the kingdom to strip mine oil, metals, and Lume.

@@ -12,12 +12,114 @@ from assets import (
     load_hud_sprites,
     load_nature_sprites,
     load_restoration_sprites,
+    load_ui_sprites,
 )
 from entities import *
 from level import *
 from rendering import *
 from settings import *
 from sound import SoundBank
+
+
+class ControllerInput:
+    def __init__(self, keys, controller):
+        self.keys = keys
+        self.controller = controller
+
+    def __getitem__(self, key):
+        if self.keys[key]:
+            return True
+        if self.controller is None:
+            return False
+
+        axis_x = self.controller.get_axis(0) if self.controller.get_numaxes() > 0 else 0
+        hat_x = 0
+        if self.controller.get_numhats() > 0:
+            hat_x, _ = self.controller.get_hat(0)
+
+        if key in (pygame.K_LEFT, pygame.K_a):
+            return axis_x < -CONTROLLER_AXIS_DEADZONE or hat_x < 0
+        if key in (pygame.K_RIGHT, pygame.K_d):
+            return axis_x > CONTROLLER_AXIS_DEADZONE or hat_x > 0
+        if key == pygame.K_SPACE:
+            return (
+                self.controller.get_numbuttons() > CONTROLLER_A_BUTTON
+                and self.controller.get_button(CONTROLLER_A_BUTTON)
+            )
+        return False
+
+
+def connected_controller(controllers):
+    return controllers[0] if controllers else None
+
+
+def add_controller(controllers, device_index):
+    controller = pygame.joystick.Joystick(device_index)
+    controller.init()
+    controller_id = controller.get_instance_id()
+    if any(existing.get_instance_id() == controller_id for existing in controllers):
+        return controller
+    controllers.append(controller)
+    return controller
+
+
+def refresh_controllers():
+    controllers = []
+    for device_index in range(pygame.joystick.get_count()):
+        add_controller(controllers, device_index)
+    return controllers
+
+
+def key_action(key):
+    if key == pygame.K_ESCAPE:
+        return "menu"
+    if key == DEBUG_UNLOCK_KEY:
+        return "debug_unlock"
+    if key == INVINCIBLE_TOGGLE_KEY:
+        return "toggle_invincible"
+    if key in (pygame.K_RETURN, pygame.K_SPACE):
+        return "confirm"
+    if key in (pygame.K_LEFT, pygame.K_a):
+        return "left"
+    if key in (pygame.K_RIGHT, pygame.K_d):
+        return "right"
+    if key == pygame.K_r:
+        return "reset"
+    if key == pygame.K_DOWN:
+        return "down"
+    if key == pygame.K_UP:
+        return "up"
+    if key in (pygame.K_LCTRL, pygame.K_RCTRL):
+        return "fire"
+    return None
+
+
+def controller_button_action(button):
+    if button == CONTROLLER_START_BUTTON:
+        return "menu"
+    if button == CONTROLLER_BACK_BUTTON:
+        return "reset"
+    if button == CONTROLLER_A_BUTTON:
+        return "confirm"
+    if button in (CONTROLLER_B_BUTTON, CONTROLLER_X_BUTTON):
+        return "fire"
+    if button == CONTROLLER_Y_BUTTON:
+        return "up"
+    return None
+
+
+def controller_hat_action(value):
+    hat_x, hat_y = value
+    if hat_y < 0:
+        return "down"
+    if hat_y > 0:
+        return "up"
+    if hat_x < 0:
+        return "left"
+    if hat_x > 0:
+        return "right"
+    return None
+
 
 def main():
     try:
@@ -26,6 +128,7 @@ def main():
         pygame.mixer.init()
     except pygame.error:
         pygame.init()
+    pygame.joystick.init()
     pygame.display.set_caption("Shape Scroller")
     screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
     clock = pygame.time.Clock()
@@ -40,9 +143,21 @@ def main():
     effect_sprites = load_effect_sprites()
     nature_sprite_sets = {world_id: load_nature_sprites(world_id) for world_id in ELEMENT_ORDER}
     hud_sprites = load_hud_sprites()
+    ui_sprites = load_ui_sprites()
+    controllers = refresh_controllers()
     game_state = "story"
     select_message = None
     invincible_mode = False
+    debug_overlay_enabled = False
+    story_panel_index = 0
+    story_panel_timer = 0
+    title_menu_index = 0
+    options_menu_index = 0
+    starting_magic_level = MAX_ELEMENT_CHARGES
+    title_screen_mode = "menu"
+    start_transition_timer = 0
+    overlay_menu_open = False
+    overlay_menu_index = 0
     completed_level_ids = set()
     selected_level_index = 0
     current_level = next(level for level in LEVEL_DEFINITIONS if level["id"] == CURRENT_LEVEL_ID)
@@ -149,6 +264,81 @@ def main():
     def current_level_start_banner():
         return f"{current_world['element'].upper()} {current_level['stage']} BEGINS"
 
+    def prepare_selected_level():
+        nonlocal player_sprites, element_stone, ability_tip, banners, level_complete_timer, camera_x, shake_timer, area, select_message
+        sync_selected_level()
+        player_sprites = hero_sprites[current_hero["id"]]
+        player.coins = 0
+        player.lives = 3
+        reset_world(player, dead_mushrooms, enemies)
+        reset_enemies(underground_enemies)
+        effects.clear()
+        baby_mushrooms.clear()
+        spores.clear()
+        air_gusts.clear()
+        rain_clouds.clear()
+        fireballs.clear()
+        fire_pops.clear()
+        gained_elements_this_round.clear()
+        set_starting_element_charges()
+        sync_player_size_to_elements()
+        element_stone = None
+        place_current_level_stone()
+        ability_tip = None
+        banners = [Banner(current_level_start_banner(), 110)]
+        level_complete_timer = 0
+        camera_x = 0
+        shake_timer = 0
+        area = "surface"
+        select_message = None
+
+    def restart_run():
+        nonlocal element_stone, ability_tip, banners, level_complete_timer, camera_x, shake_timer, area
+        player.coins = 0
+        player.lives = 3
+        player.finished_laps = 0
+        reset_world(player, dead_mushrooms, enemies)
+        reset_enemies(underground_enemies)
+        effects.clear()
+        baby_mushrooms.clear()
+        spores.clear()
+        air_gusts.clear()
+        rain_clouds.clear()
+        fireballs.clear()
+        fire_pops.clear()
+        set_starting_element_charges()
+        sync_player_size_to_elements()
+        element_stone = None
+        place_current_level_stone()
+        ability_tip = None
+        banners = [Banner(current_level_start_banner(), 110)]
+        level_complete_timer = 0
+        shake_timer = 0
+        area = "surface"
+        camera_x = 0
+
+    def overlay_menu_items():
+        if game_state == "play":
+            return ("Restart", "Quit", "Cancel")
+        return ("Restart", "Exit", "Cancel")
+
+    def activate_overlay_menu():
+        nonlocal running, overlay_menu_open, overlay_menu_index, game_state, title_screen_mode
+        item = overlay_menu_items()[overlay_menu_index]
+        if item == "Restart":
+            overlay_menu_open = False
+            overlay_menu_index = 0
+            if game_state == "play":
+                restart_run()
+            else:
+                title_screen_mode = "menu"
+                game_state = "story"
+        elif item in ("Quit", "Exit"):
+            running = False
+        else:
+            overlay_menu_open = False
+            overlay_menu_index = 0
+
     def spawn_missing_element_stone():
         nonlocal element_stone
         element_stone = None
@@ -187,6 +377,14 @@ def main():
             element_recharge_timers[element_id] = 0
         gained_elements_this_round.clear()
         refresh_active_elements()
+
+    def set_starting_element_charges():
+        for element_id in element_max_charges:
+            element_max_charges[element_id] = starting_magic_level
+        refill_element_charges()
+        gained_elements_this_round.clear()
+        refresh_active_elements()
+        sync_player_size_to_elements()
 
     def refill_element_charges():
         for element_id in element_max_charges:
@@ -421,18 +619,53 @@ def main():
         draw_hud(screen, font, player, current_level)
         draw_element_hud(screen, element_current_charges, element_max_charges, element_recharge_timers, hud_sprites, ticks)
 
+    def present_frame():
+        if debug_overlay_enabled:
+            draw_debug_overlay(screen, font, clock, controllers)
+        if overlay_menu_open:
+            draw_overlay_menu(screen, title_font, font, overlay_menu_items(), overlay_menu_index)
+        pygame.display.flip()
+        clock.tick(FPS)
+
     running = True
     while running:
         ticks = pygame.time.get_ticks()
-        if game_state == "play" and level_complete_timer == 0:
+        if game_state == "play" and level_complete_timer == 0 and not overlay_menu_open:
             tick_element_recharges()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
-            elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
+            elif event.type == pygame.JOYDEVICEADDED:
+                add_controller(controllers, event.device_index)
+            elif event.type == pygame.JOYDEVICEREMOVED:
+                controllers = refresh_controllers()
+            elif event.type in (pygame.KEYDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION):
+                if event.type == pygame.KEYDOWN:
+                    action = key_action(event.key)
+                elif event.type == pygame.JOYBUTTONDOWN:
+                    action = controller_button_action(event.button)
+                else:
+                    action = controller_hat_action(event.value)
+
+                if overlay_menu_open:
+                    if action == "up":
+                        overlay_menu_index = (overlay_menu_index - 1) % len(overlay_menu_items())
+                    elif action == "down":
+                        overlay_menu_index = (overlay_menu_index + 1) % len(overlay_menu_items())
+                    elif action == "confirm":
+                        activate_overlay_menu()
+                    elif action in ("menu", "fire", "reset"):
+                        overlay_menu_open = False
+                        overlay_menu_index = 0
+                    continue
+
+                if action == "quit":
                     running = False
-                elif event.key == DEBUG_UNLOCK_KEY:
+                elif action == "menu":
+                    overlay_menu_open = True
+                    overlay_menu_index = 0
+                elif action == "debug_unlock":
+                    debug_overlay_enabled = True
                     max_element_charges()
                     element_stone = None
                     surface_element_stone = None
@@ -441,59 +674,61 @@ def main():
                         select_message = "DEBUG: ALL ELEMENTS UNLOCKED"
                     else:
                         banners.append(Banner("DEBUG: ALL ELEMENTS", 80))
-                elif event.key == INVINCIBLE_TOGGLE_KEY and game_state in ("story", "select"):
+                elif action == "toggle_invincible" and game_state in ("story", "select"):
                     invincible_mode = not invincible_mode
                     select_message = "INVINCIBLE ON" if invincible_mode else "INVINCIBLE OFF"
                 elif game_state == "ability_tip":
-                    if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    if action == "confirm":
                         ability_tip = None
                         game_state = "play"
                 elif game_state == "story":
-                    if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    if title_screen_mode == "menu":
+                        if action in ("up", "down", "left", "right"):
+                            title_menu_index = 1 - title_menu_index
+                        elif action == "confirm":
+                            if title_menu_index == 0:
+                                sync_selected_level()
+                                game_state = "select"
+                            else:
+                                title_screen_mode = "options"
+                    elif title_screen_mode == "options":
+                        if action == "up":
+                            options_menu_index = (options_menu_index - 1) % 4
+                        elif action == "down":
+                            options_menu_index = (options_menu_index + 1) % 4
+                        elif action in ("left", "right", "confirm"):
+                            if options_menu_index == 0:
+                                invincible_mode = not invincible_mode
+                            elif options_menu_index == 1:
+                                offset = -1 if action == "left" else 1
+                                starting_magic_level = (starting_magic_level + offset) % (MAX_ELEMENT_CHARGES + 1)
+                            elif options_menu_index == 2:
+                                debug_overlay_enabled = not debug_overlay_enabled
+                            elif options_menu_index == 3 and action == "confirm":
+                                title_screen_mode = "menu"
+                        elif action in ("fire", "reset"):
+                            title_screen_mode = "menu"
+                    elif action == "confirm":
                         sync_selected_level()
                         game_state = "select"
                 elif game_state == "select":
-                    if event.key in (pygame.K_LEFT, pygame.K_a):
+                    if action == "left":
                         choices = available_level_choices()
                         if choices:
                             selected_level_index = (selected_level_index - 1) % len(choices)
                             sync_selected_level()
                             select_message = None
-                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                    elif action == "right":
                         choices = available_level_choices()
                         if choices:
                             selected_level_index = (selected_level_index + 1) % len(choices)
                             sync_selected_level()
                             select_message = None
-                    elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
-                        sync_selected_level()
-                        player_sprites = hero_sprites[current_hero["id"]]
-                        player.coins = 0
-                        player.lives = 3
-                        reset_world(player, dead_mushrooms, enemies)
-                        reset_enemies(underground_enemies)
-                        effects.clear()
-                        baby_mushrooms.clear()
-                        spores.clear()
-                        air_gusts.clear()
-                        rain_clouds.clear()
-                        fireballs.clear()
-                        fire_pops.clear()
-                        gained_elements_this_round.clear()
-                        refill_element_charges()
-                        refresh_active_elements()
-                        sync_player_size_to_elements()
-                        element_stone = None
-                        place_current_level_stone()
-                        ability_tip = None
-                        banners = [Banner(current_level_start_banner(), 110)]
-                        level_complete_timer = 0
-                        camera_x = 0
-                        shake_timer = 0
-                        area = "surface"
-                        game_state = "play"
-                        select_message = None
-                elif event.key == pygame.K_r:
+                    elif action == "confirm":
+                        prepare_selected_level()
+                        start_transition_timer = 0
+                        game_state = "start_transition"
+                elif action == "reset":
                     player.coins = 0
                     player.lives = 3
                     player.finished_laps = 0
@@ -506,7 +741,7 @@ def main():
                     rain_clouds.clear()
                     fireballs.clear()
                     fire_pops.clear()
-                    clear_element_charges()
+                    set_starting_element_charges()
                     sync_player_size_to_elements()
                     element_stone = None
                     place_current_level_stone()
@@ -516,22 +751,22 @@ def main():
                     shake_timer = 0
                     area = "surface"
                     camera_x = 0
-                elif event.key == pygame.K_DOWN and game_state == "play" and level_complete_timer == 0:
+                elif action == "down" and game_state == "play" and level_complete_timer == 0:
                     if area == "surface" and player_is_on_pipe(player, surface_entry_pipe):
                         begin_transition("underground")
                     elif ability_ready("earth") and player.try_ground_pound(sounds):
                         use_ability("earth")
                         effects.append(BurstEffect(player.rect.centerx, player.rect.centery, (78, 155, 74), 8))
-                elif event.key in (pygame.K_RIGHT, pygame.K_d) and game_state == "play" and level_complete_timer == 0 and area == "underground":
+                elif action == "right" and game_state == "play" and level_complete_timer == 0 and area == "underground":
                     if player_is_entering_wall_pipe(player, underground_exit_pipe):
                         begin_transition("surface")
-                elif event.key == pygame.K_SPACE and game_state == "play" and level_complete_timer == 0:
+                elif action == "confirm" and game_state == "play" and level_complete_timer == 0:
                     if player.on_ground:
                         player.request_jump()
                     elif ability_ready("air") and player.try_double_jump(sounds):
                         use_ability("air")
                         air_gusts.append(AirGust(player.rect.centerx, player.rect.bottom + 4))
-                elif event.key == pygame.K_UP and game_state == "play" and level_complete_timer == 0:
+                elif action == "up" and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("water") and use_ability("water"):
                         rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
                         start_x = player.rect.centerx - player.facing * 26
@@ -540,15 +775,29 @@ def main():
                         target_y = player.rect.top - 208
                         rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom, element_max_charges["water"]))
                         sounds.play("spore")
-                elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL) and game_state == "play" and level_complete_timer == 0:
+                elif action == "fire" and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("fire") and use_ability("fire"):
                         fireballs.append(Fireball(*player.projectile_origin(), player.facing, element_max_charges["fire"]))
                         sounds.play("enemy")
 
         if game_state == "story":
-            draw_story_card(screen, scenery, title_font, font, environment_sprites, nature_sprites)
-            pygame.display.flip()
-            clock.tick(FPS)
+            draw_story_card(
+                screen,
+                scenery,
+                title_font,
+                font,
+                environment_sprites,
+                nature_sprites,
+                ui_sprites,
+                story_panel_index,
+                title_screen_mode,
+                title_menu_index,
+                options_menu_index,
+                invincible_mode,
+                starting_magic_level,
+                debug_overlay_enabled,
+            )
+            present_frame()
             continue
 
         if game_state == "select":
@@ -570,12 +819,70 @@ def main():
                 choices,
                 selected_level_index,
                 len(completed_level_ids),
+                ui_sprites,
+                0,
             )
-            pygame.display.flip()
-            clock.tick(FPS)
+            present_frame()
+            continue
+
+        if game_state == "start_transition":
+            if overlay_menu_open:
+                choices = sync_selected_level()
+                draw_world_start(
+                    screen,
+                    scenery,
+                    player_sprites,
+                    current_hero,
+                    current_level,
+                    current_world,
+                    title_font,
+                    font,
+                    ticks,
+                    environment_sprites,
+                    nature_sprites,
+                    None,
+                    invincible_mode,
+                    choices,
+                    selected_level_index,
+                    len(completed_level_ids),
+                    ui_sprites,
+                    min(1, start_transition_timer / 36),
+                )
+                present_frame()
+                continue
+            start_transition_timer += 1
+            progress = min(1, start_transition_timer / 36)
+            choices = sync_selected_level()
+            draw_world_start(
+                screen,
+                scenery,
+                player_sprites,
+                current_hero,
+                current_level,
+                current_world,
+                title_font,
+                font,
+                ticks,
+                environment_sprites,
+                nature_sprites,
+                None,
+                invincible_mode,
+                choices,
+                selected_level_index,
+                len(completed_level_ids),
+                ui_sprites,
+                progress,
+            )
+            present_frame()
+            if progress >= 1:
+                game_state = "play"
             continue
 
         if game_state == "transition":
+            if overlay_menu_open:
+                render_stacked_transition(min(1, transition_timer / TRANSITION_FRAMES))
+                present_frame()
+                continue
             transition_timer += 1
             progress = min(1, transition_timer / TRANSITION_FRAMES)
             if not transition_switched and transition_timer >= TRANSITION_FRAMES // 2:
@@ -590,8 +897,7 @@ def main():
                     reset_enemies(underground_enemies)
 
             render_stacked_transition(progress)
-            pygame.display.flip()
-            clock.tick(FPS)
+            present_frame()
             if transition_timer >= TRANSITION_FRAMES:
                 area = transition_target
                 if area == "underground":
@@ -613,11 +919,18 @@ def main():
                 render_area(screen, area, 0)
             if ability_tip:
                 draw_ability_tip(screen, ability_tip[0], ability_tip[1], title_font, font, ticks)
-            pygame.display.flip()
-            clock.tick(FPS)
+            present_frame()
             continue
 
-        keys = pygame.key.get_pressed()
+        if overlay_menu_open:
+            if area == "surface":
+                render_area(screen, area, camera_x)
+            else:
+                render_area(screen, area, 0)
+            present_frame()
+            continue
+
+        keys = ControllerInput(pygame.key.get_pressed(), connected_controller(controllers))
         if (
             game_state == "play"
             and area == "underground"
@@ -835,8 +1148,7 @@ def main():
             else:
                 render_area(screen, area, 0)
 
-        pygame.display.flip()
-        clock.tick(FPS)
+        present_frame()
 
     pygame.quit()
     sys.exit()

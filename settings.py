@@ -88,6 +88,14 @@ ELEMENT_STONE_SIZE = 34
 MAX_ELEMENT_CHARGES = 3
 DEBUG_UNLOCK_KEY = pygame.K_F9
 INVINCIBLE_TOGGLE_KEY = pygame.K_i
+CONTROLLER_AXIS_DEADZONE = 0.35
+CONTROLLER_A_BUTTON = 0
+CONTROLLER_B_BUTTON = 1
+CONTROLLER_X_BUTTON = 2
+CONTROLLER_Y_BUTTON = 3
+CONTROLLER_BACK_BUTTON = 6
+CONTROLLER_START_BUTTON = 7
+STORY_PANEL_FRAMES = FPS * 4
 STORY_TITLE = "LUMENTERA: RECLAIM THE LIGHT"
 STORY_LINES = (
     "Prince Pomelo was sworn beneath the Rootstar Tree to guard the old balance.",
@@ -193,6 +201,7 @@ ENVIRONMENT_SPRITE_DIR = BASE_DIR / "assets/sprites/environment"
 NATURE_SPRITE_DIR = BASE_DIR / "assets/sprites/nature"
 HUD_SPRITE_DIR = BASE_DIR / "assets/sprites/hud"
 EFFECT_SPRITE_DIR = BASE_DIR / "assets/sprites/effects"
+UI_SPRITE_DIR = BASE_DIR / "assets/sprites/ui"
 HEROES = {
     "tree": {
         "id": "tree",

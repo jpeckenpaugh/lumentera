@@ -5,6 +5,26 @@ import pygame
 from settings import *
 
 STRUCTURE_BLOCK_SCALE_CACHE = {}
+SCALED_SURFACE_CACHE = {}
+HILL_SURFACE_Y_CACHE = {}
+
+
+def cached_scaled_surface(sprite, size, alpha=None, smooth=True):
+    if not sprite:
+        return None
+    width, height = size
+    if width <= 0 or height <= 0:
+        return None
+    cache_key = (id(sprite), width, height, alpha, smooth)
+    scaled = SCALED_SURFACE_CACHE.get(cache_key)
+    if scaled is None:
+        transform = pygame.transform.smoothscale if smooth else pygame.transform.scale
+        scaled = transform(sprite, (width, height))
+        if alpha is not None:
+            scaled = scaled.copy()
+            scaled.set_alpha(alpha)
+        SCALED_SURFACE_CACHE[cache_key] = scaled
+    return scaled
 
 def lerp_color(a, b, amount):
     return tuple(round(a[i] + (b[i] - a[i]) * amount) for i in range(3))
@@ -24,7 +44,7 @@ def draw_repeating_texture(surface, image, dest_rect, tile_height=None, overlap=
     tile_height = tile_height or dest_rect.height
     tile_width = max(1, round(image.get_width() * tile_height / image.get_height()))
     step_x = max(1, tile_width - overlap)
-    tile = pygame.transform.smoothscale(image, (tile_width, tile_height))
+    tile = cached_scaled_surface(image, (tile_width, tile_height))
     saved_clip = surface.get_clip()
     surface.set_clip(dest_rect.clip(surface.get_rect()))
     first_x = dest_rect.left + math.floor((0 - dest_rect.left) / step_x) * step_x
@@ -137,11 +157,7 @@ def draw_structure_block(surface, rect, camera_x, sprite=None):
         return
 
     if sprite:
-        cache_key = (id(sprite), draw_rect.size)
-        block = STRUCTURE_BLOCK_SCALE_CACHE.get(cache_key)
-        if block is None:
-            block = pygame.transform.smoothscale(sprite, draw_rect.size)
-            STRUCTURE_BLOCK_SCALE_CACHE[cache_key] = block
+        block = cached_scaled_surface(sprite, draw_rect.size)
         surface.blit(block, draw_rect)
         return
 
@@ -188,7 +204,7 @@ def hill_sprite_rect(sprite, center_x, bottom_y, radius, speed):
 
 def draw_background_hill(surface, sprite, center_x, bottom_y, radius, speed):
     target_width, target_height = hill_sprite_size(sprite, radius, speed)
-    hill = pygame.transform.smoothscale(sprite, (target_width, target_height))
+    hill = cached_scaled_surface(sprite, (target_width, target_height))
     rect = hill.get_rect()
     rect.centerx = round(center_x)
     rect.bottom = round(bottom_y)
@@ -199,10 +215,16 @@ def hill_surface_y(sprite, center_x, bottom_y, radius, speed, world_x):
     rect = hill_sprite_rect(sprite, center_x, bottom_y, radius, speed)
     local_x = max(0, min(rect.width - 1, round(world_x - rect.left)))
     target_width, target_height = rect.size
-    scaled = pygame.transform.smoothscale(sprite, (target_width, target_height))
+    cache_key = (id(sprite), target_width, target_height, local_x)
+    cached_y = HILL_SURFACE_Y_CACHE.get(cache_key)
+    if cached_y is not None:
+        return rect.top + cached_y
+    scaled = cached_scaled_surface(sprite, (target_width, target_height))
     for local_y in range(target_height):
         if scaled.get_at((local_x, local_y)).a > 18:
+            HILL_SURFACE_Y_CACHE[cache_key] = local_y + 3
             return rect.top + local_y + 3
+    HILL_SURFACE_Y_CACHE[cache_key] = rect.height
     return rect.bottom
 
 
@@ -233,9 +255,7 @@ def draw_scaled_sprite(surface, sprite, center_x, bottom_y, scale=1, alpha=None)
         return
     width = max(1, round(sprite.get_width() * scale))
     height = max(1, round(sprite.get_height() * scale))
-    scaled = pygame.transform.smoothscale(sprite, (width, height))
-    if alpha is not None:
-        scaled.set_alpha(alpha)
+    scaled = cached_scaled_surface(sprite, (width, height), alpha)
     rect = scaled.get_rect()
     rect.centerx = round(center_x)
     rect.bottom = round(bottom_y)
@@ -301,7 +321,7 @@ def draw_tree_of_life(surface, goal, camera_x, nature_sprites=None, emerge_progr
     height = goal.height
     scale = height / sprite.get_height()
     width = round(sprite.get_width() * scale)
-    tree = pygame.transform.smoothscale(sprite, (width, height))
+    tree = cached_scaled_surface(sprite, (width, height))
     eased = 1 - (1 - min(1, emerge_progress)) ** 3
     rect = tree.get_rect()
     rect.centerx = round(goal.centerx - camera_x)
@@ -349,8 +369,7 @@ def draw_cloud(surface, x, y, scale, cloud_sprites=None, cloud_index=0, alpha=22
         sprite = cloud_sprites[cloud_index % len(cloud_sprites)]
         width = max(1, round(sprite.get_width() * scale * 0.55))
         height = max(1, round(sprite.get_height() * scale * 0.55))
-        scaled = pygame.transform.smoothscale(sprite, (width, height))
-        scaled.set_alpha(alpha)
+        scaled = cached_scaled_surface(sprite, (width, height), alpha)
         rect = scaled.get_rect(center=(x, y))
         surface.blit(scaled, rect)
         return
@@ -368,7 +387,7 @@ def draw_refinery_goal(surface, goal, camera_x, environment_sprites=None, sink_p
     if refinery:
         height = goal.height
         width = max(1, round(refinery.get_width() * height / refinery.get_height()))
-        sprite = pygame.transform.smoothscale(refinery, (width, height))
+        sprite = cached_scaled_surface(refinery, (width, height))
         dest = sprite.get_rect()
         dest.centerx = round(goal.centerx - camera_x)
         dest.bottom = goal.bottom + 5
@@ -412,6 +431,29 @@ def draw_hud(surface, font, player, level=None):
     label = f"Spores: {player.coins}   Lives: {player.lives}   Restored: {player.finished_laps}{level_name}"
     text = font.render(label, True, TEXT)
     surface.blit(text, (20, 16))
+
+
+def draw_debug_overlay(surface, font, clock, controllers=None):
+    controller_label = "controller: none"
+    if controllers:
+        names = [controller.get_name() for controller in controllers]
+        controller_label = f"controller: {', '.join(names)}"
+
+    lines = (
+        f"FPS {clock.get_fps():5.1f} / target {FPS}",
+        f"frame {clock.get_time():3d} ms   raw {clock.get_rawtime():3d} ms",
+        f"display: {pygame.display.get_driver()}",
+        controller_label,
+    )
+    rendered_lines = [font.render(line, True, (238, 250, 255)) for line in lines]
+    width = max(line.get_width() for line in rendered_lines) + 22
+    height = len(rendered_lines) * 24 + 14
+    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+    panel.fill((8, 13, 18, 188))
+    pygame.draw.rect(panel, (96, 208, 224, 180), panel.get_rect(), 1, border_radius=5)
+    surface.blit(panel, (18, SCREEN_HEIGHT - height - 18))
+    for index, line in enumerate(rendered_lines):
+        surface.blit(line, (29, SCREEN_HEIGHT - height - 10 + index * 24))
 
 
 def draw_liquid_fill(surface, rect, color, fill_ratio, ticks):
@@ -582,94 +624,140 @@ def draw_ability_tip(surface, element_id, color, title_font, font, ticks):
         y += 31
 
 
-def draw_story_card(surface, scenery, title_font, font, environment_sprites=None, nature_sprites=None):
+def draw_title_logo(surface, ui_sprites=None, center_y=145, max_width=760, max_height=285, alpha=255, offset_x=0):
+    logo = ui_sprites.get("logo") if ui_sprites else None
+    if not logo:
+        title = pygame.font.Font(None, 78).render(STORY_TITLE, True, TEXT)
+        title.set_alpha(alpha)
+        surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2 + offset_x, center_y)))
+        return
+
+    scale = min(max_width / logo.get_width(), max_height / logo.get_height())
+    width = round(logo.get_width() * scale)
+    height = round(logo.get_height() * scale)
+    scaled = cached_scaled_surface(logo, (width, height), alpha if alpha < 255 else None)
+    surface.blit(scaled, scaled.get_rect(center=(SCREEN_WIDTH // 2 + offset_x, center_y)))
+
+
+def draw_menu_items(surface, font, items, selected_index, center_y):
+    gap = 54
+    start_y = center_y - (len(items) - 1) * gap // 2
+    for index, label in enumerate(items):
+        selected = index == selected_index
+        color = (255, 248, 210) if selected else (229, 238, 214)
+        text = font.render(label.upper(), True, color)
+        rect = text.get_rect(center=(SCREEN_WIDTH // 2, start_y + index * gap))
+        if selected:
+            glow_rect = rect.inflate(86, 20)
+            glow = pygame.Surface(glow_rect.size, pygame.SRCALPHA)
+            pygame.draw.rect(glow, (255, 190, 78, 76), glow.get_rect(), border_radius=6)
+            surface.blit(glow, glow_rect)
+            left = font.render("<", True, (255, 213, 90))
+            right = font.render(">", True, (255, 213, 90))
+            surface.blit(left, left.get_rect(midright=(rect.left - 18, rect.centery)))
+            surface.blit(right, right.get_rect(midleft=(rect.right + 18, rect.centery)))
+        surface.blit(text, rect)
+
+
+def draw_overlay_menu(surface, title_font, font, items, selected_index):
+    dim = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    dim.fill((7, 10, 14, 148))
+    surface.blit(dim, (0, 0))
+
+    panel = pygame.Rect(0, 0, 430, 300)
+    panel.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+    glow = pygame.Surface((panel.width + 70, panel.height + 70), pygame.SRCALPHA)
+    pygame.draw.rect(glow, (255, 190, 78, 50), glow.get_rect(), border_radius=18)
+    surface.blit(glow, (panel.x - 35, panel.y - 35))
+    pygame.draw.rect(surface, (20, 34, 33), panel, border_radius=8)
+    pygame.draw.rect(surface, (255, 213, 90), panel, 3, border_radius=8)
+    pygame.draw.rect(surface, (95, 181, 157), panel.inflate(-18, -18), 1, border_radius=6)
+
+    title = title_font.render("MENU", True, (255, 248, 210))
+    surface.blit(title, title.get_rect(center=(panel.centerx, panel.top + 60)))
+    draw_menu_items(surface, font, items, selected_index, panel.centery + 48)
+
+
+def draw_story_card(
+    surface,
+    scenery,
+    title_font,
+    font,
+    environment_sprites=None,
+    nature_sprites=None,
+    ui_sprites=None,
+    story_panel_index=0,
+    title_screen_mode="story",
+    title_menu_index=0,
+    options_menu_index=0,
+    invincible=False,
+    starting_magic_level=MAX_ELEMENT_CHARGES,
+    debug_overlay_enabled=False,
+):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
     draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
 
     dim = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-    dim.fill((18, 24, 24, 84))
+    dim.fill((18, 24, 24, 72))
     surface.blit(dim, (0, 0))
 
-    panel = pygame.Rect(0, 0, 780, 430)
-    panel.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 12)
-    pygame.draw.rect(surface, (255, 248, 218), panel, border_radius=8)
-    pygame.draw.rect(surface, BANNER_EDGE, panel, 5, border_radius=8)
-    pygame.draw.rect(surface, (118, 162, 112), panel.inflate(-24, -24), 2, border_radius=6)
+    draw_title_logo(surface, ui_sprites)
 
-    title = title_font.render(STORY_TITLE, True, TEXT)
-    surface.blit(title, title.get_rect(center=(panel.centerx, panel.top + 62)))
+    if title_screen_mode in ("story", "menu"):
+        draw_menu_items(surface, title_font, ("Start", "Options"), title_menu_index, 475)
+        return
 
-    y = panel.top + 125
-    for paragraph in STORY_LINES:
-        for line in wrap_text(paragraph, font, panel.width - 112):
-            text = font.render(line, True, TEXT)
-            surface.blit(text, text.get_rect(center=(panel.centerx, y)))
-            y += 30
-        y += 12
+    if title_screen_mode == "options":
+        option_label = "Invincible: On" if invincible else "Invincible: Off"
+        magic_label = f"Starting Magic Level: {starting_magic_level}"
+        debug_label = "Debug Overlay: On" if debug_overlay_enabled else "Debug Overlay: Off"
+        draw_menu_items(surface, font, (option_label, magic_label, debug_label, "Back"), options_menu_index, 475)
+        return
 
-    prompt = font.render("Enter/Space to continue    F9 debug unlocks all elements", True, BANNER_EDGE)
-    surface.blit(prompt, prompt.get_rect(center=(panel.centerx, panel.bottom - 44)))
+    draw_menu_items(surface, title_font, ("Start", "Options"), title_menu_index, 475)
 
 
-def draw_world_start(surface, scenery, hero_sprite, hero, level, world, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None, invincible=False, available_levels=None, selected_level_index=0, completed_count=0):
+def draw_centered_text(surface, font, label, center, color, alpha=255):
+    text = font.render(label, True, color)
+    if alpha < 255:
+        text.set_alpha(alpha)
+    surface.blit(text, text.get_rect(center=center))
+
+
+def draw_world_start(surface, scenery, hero_sprite, hero, level, world, title_font, font, ticks, environment_sprites=None, nature_sprites=None, message=None, invincible=False, available_levels=None, selected_level_index=0, completed_count=0, ui_sprites=None, transition_progress=0):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
     draw_platform(surface, ground_preview, 0, scenery, environment_sprites)
+    draw_ground_tuft_layer(surface, 0, scenery, nature_sprites)
+    draw_foreground_nature(surface, 0, scenery, nature_sprites)
 
-    title = title_font.render(f"{world['element'].upper()} LEVEL {level['stage']}", True, TEXT)
-    surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 90)))
+    progress = max(0, min(1, transition_progress))
+    fade_alpha = round(255 * (1 - progress))
+    slide_y = round(-190 * progress)
+    slide_x = round(-SCREEN_WIDTH * progress)
+    draw_title_logo(surface, ui_sprites, center_y=128 + slide_y, max_width=620, max_height=235, alpha=fade_alpha)
 
     if message:
-        message_text = font.render(message, True, BANNER_EDGE)
-        surface.blit(message_text, message_text.get_rect(center=(SCREEN_WIDTH // 2, 140)))
-
-    panel = pygame.Rect(0, 0, 560, 310)
-    panel.center = (SCREEN_WIDTH // 2, 315)
-    pygame.draw.rect(surface, BANNER_BG, panel, border_radius=8)
-    pygame.draw.rect(surface, BANNER_EDGE, panel, 5, border_radius=8)
-    pygame.draw.rect(surface, (118, 162, 112), panel.inflate(-20, -20), 2, border_radius=6)
+        draw_centered_text(surface, font, message, (SCREEN_WIDTH // 2, 250 + slide_y), BANNER_EDGE, fade_alpha)
 
     sprite = hero_sprite.get("idle", 1) if hero_sprite else None
     if sprite:
         bob = round(math.sin(ticks / 220) * 5)
-        preview = pygame.transform.scale(sprite, (150, 150))
-        surface.blit(preview, preview.get_rect(center=(panel.centerx, panel.top + 100 + bob)))
+        hero_size = 230
+        preview = cached_scaled_surface(sprite, (hero_size, hero_size), round(255 * (1 - progress * 0.45)))
+        surface.blit(preview, preview.get_rect(midbottom=(SCREEN_WIDTH // 2, GROUND_Y + 9 + bob + round(80 * progress))))
 
-    form_label = font.render(f"Native Form: {hero['name']}", True, TEXT)
-    surface.blit(form_label, form_label.get_rect(center=(panel.centerx, panel.top + 194)))
-
-    world_label = font.render(f"{world['name']}    Element: {world['element'].title()}", True, TEXT)
-    surface.blit(world_label, world_label.get_rect(center=(panel.centerx, panel.top + 232)))
-
-    if hero.get("placeholder"):
-        placeholder = font.render("Temporary art placeholder", True, BANNER_EDGE)
-        surface.blit(placeholder, placeholder.get_rect(center=(panel.centerx, panel.top + 268)))
+    title_label = f"{world['element'].upper()} LEVEL {level['stage']}"
+    draw_centered_text(surface, title_font, title_label, (SCREEN_WIDTH // 2 + slide_x, 352), (255, 248, 210), fade_alpha)
+    draw_centered_text(surface, font, f"{world['name']}  |  {hero['name']}", (SCREEN_WIDTH // 2 + slide_x, 397), (229, 238, 214), fade_alpha)
 
     level_count = len(available_levels or [])
     if level_count > 1:
-        left = font.render("<", True, BANNER_EDGE)
-        right = font.render(">", True, BANNER_EDGE)
-        surface.blit(left, left.get_rect(center=(panel.left + 34, panel.centery)))
-        surface.blit(right, right.get_rect(center=(panel.right - 34, panel.centery)))
-        choice = font.render(f"Choice {selected_level_index + 1} of {level_count}", True, TEXT)
-        surface.blit(choice, choice.get_rect(center=(panel.centerx, panel.bottom + 28)))
-
-    progress = font.render(f"Restored: {completed_count}/{len(LEVEL_DEFINITIONS)}", True, TEXT)
-    surface.blit(progress, progress.get_rect(center=(SCREEN_WIDTH // 2, 474)))
-
-    option_rect = pygame.Rect(0, 0, 330, 42)
-    option_rect.center = (SCREEN_WIDTH // 2, 520)
-    pygame.draw.rect(surface, (255, 255, 255), option_rect, border_radius=6)
-    pygame.draw.rect(surface, BANNER_EDGE if invincible else (108, 154, 130), option_rect, 3, border_radius=6)
-    box = pygame.Rect(option_rect.left + 18, option_rect.top + 10, 22, 22)
-    pygame.draw.rect(surface, (248, 252, 246), box, border_radius=4)
-    pygame.draw.rect(surface, TEXT, box, 2, border_radius=4)
-    if invincible:
-        pygame.draw.line(surface, BANNER_EDGE, (box.left + 5, box.centery), (box.centerx - 1, box.bottom - 5), 3)
-        pygame.draw.line(surface, BANNER_EDGE, (box.centerx - 1, box.bottom - 5), (box.right - 4, box.top + 5), 3)
-    option_label = font.render("I  Invincible", True, TEXT)
-    surface.blit(option_label, option_label.get_rect(midleft=(box.right + 14, option_rect.centery)))
-
-    prompt = font.render("Left/Right chooses world    Enter/Space starts    I Invincible    F9 debug", True, TEXT)
-    surface.blit(prompt, prompt.get_rect(center=(SCREEN_WIDTH // 2, 578)))
+        left = title_font.render("<", True, (255, 213, 90))
+        right = title_font.render(">", True, (255, 213, 90))
+        left.set_alpha(fade_alpha)
+        right.set_alpha(fade_alpha)
+        surface.blit(left, left.get_rect(center=(SCREEN_WIDTH // 2 - 245 + slide_x, 375)))
+        surface.blit(right, right.get_rect(center=(SCREEN_WIDTH // 2 + 245 + slide_x, 375)))
+        draw_centered_text(surface, font, f"{selected_level_index + 1} / {level_count}", (SCREEN_WIDTH // 2 + slide_x, 438), (229, 238, 214), fade_alpha)

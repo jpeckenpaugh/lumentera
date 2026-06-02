@@ -187,6 +187,8 @@ def main():
     spores = []
     air_gusts = []
     rain_clouds = []
+    pending_water_casts = []
+    pending_fire_casts = []
     fireballs = []
     fire_pops = []
     active_elements = set()
@@ -277,6 +279,8 @@ def main():
         spores.clear()
         air_gusts.clear()
         rain_clouds.clear()
+        pending_water_casts.clear()
+        pending_fire_casts.clear()
         fireballs.clear()
         fire_pops.clear()
         gained_elements_this_round.clear()
@@ -304,6 +308,8 @@ def main():
         spores.clear()
         air_gusts.clear()
         rain_clouds.clear()
+        pending_water_casts.clear()
+        pending_fire_casts.clear()
         fireballs.clear()
         fire_pops.clear()
         set_starting_element_charges()
@@ -463,6 +469,8 @@ def main():
         transition_start_player_x = player.rect.x
         air_gusts.clear()
         rain_clouds.clear()
+        pending_water_casts.clear()
+        pending_fire_casts.clear()
         fireballs.clear()
         fire_pops.clear()
         if target == "surface":
@@ -739,6 +747,8 @@ def main():
                     spores.clear()
                     air_gusts.clear()
                     rain_clouds.clear()
+                    pending_water_casts.clear()
+                    pending_fire_casts.clear()
                     fireballs.clear()
                     fire_pops.clear()
                     set_starting_element_charges()
@@ -768,17 +778,18 @@ def main():
                         air_gusts.append(AirGust(player.rect.centerx, player.rect.bottom + 4))
                 elif action == "up" and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("water") and use_ability("water"):
-                        rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
-                        start_x = player.rect.centerx - player.facing * 26
-                        start_y = player.rect.centery - 8
-                        target_x = player.rect.centerx
-                        target_y = player.rect.top - 208
-                        rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom, element_max_charges["water"]))
-                        sounds.play("spore")
+                        player.cast_spell()
+                        pending_water_casts.append({
+                            "timer": WATER_SPELL_RELEASE_FRAMES + 1,
+                            "level": element_max_charges["water"],
+                        })
                 elif action == "fire" and game_state == "play" and level_complete_timer == 0:
                     if ability_ready("fire") and use_ability("fire"):
-                        fireballs.append(Fireball(*player.projectile_origin(), player.facing, element_max_charges["fire"]))
-                        sounds.play("enemy")
+                        player.cast_spell()
+                        pending_fire_casts.append({
+                            "timer": WATER_SPELL_RELEASE_FRAMES + 1,
+                            "level": element_max_charges["fire"],
+                        })
 
         if game_state == "story":
             draw_story_card(
@@ -890,6 +901,8 @@ def main():
                 effects.clear()
                 air_gusts.clear()
                 rain_clouds.clear()
+                pending_water_casts.clear()
+                pending_fire_casts.clear()
                 fireballs.clear()
                 fire_pops.clear()
                 player.death_timer = 0
@@ -964,6 +977,8 @@ def main():
                 spores.clear()
                 air_gusts.clear()
                 rain_clouds.clear()
+                pending_water_casts.clear()
+                pending_fire_casts.clear()
                 fireballs.clear()
                 fire_pops.clear()
                 gained_elements_this_round.clear()
@@ -1038,6 +1053,27 @@ def main():
             fire_pop.update()
         fire_pops = [fire_pop for fire_pop in fire_pops if not fire_pop.done]
 
+        for pending_cast in pending_water_casts:
+            pending_cast["timer"] -= 1
+        ready_water_casts = [pending_cast for pending_cast in pending_water_casts if pending_cast["timer"] <= 0]
+        pending_water_casts = [pending_cast for pending_cast in pending_water_casts if pending_cast["timer"] > 0]
+        for pending_cast in ready_water_casts:
+            rain_bottom = GROUND_Y if area == "surface" else UNDERGROUND_ROOM.bottom
+            start_x = player.rect.centerx - player.facing * 26
+            start_y = player.rect.centery - 8
+            target_x = player.rect.centerx
+            target_y = player.rect.top - 208
+            rain_clouds.append(RainCloud(start_x, start_y, target_x, target_y, rain_bottom, pending_cast["level"]))
+            sounds.play("spore")
+
+        for pending_cast in pending_fire_casts:
+            pending_cast["timer"] -= 1
+        ready_fire_casts = [pending_cast for pending_cast in pending_fire_casts if pending_cast["timer"] <= 0]
+        pending_fire_casts = [pending_cast for pending_cast in pending_fire_casts if pending_cast["timer"] > 0]
+        for pending_cast in ready_fire_casts:
+            fireballs.append(Fireball(*player.projectile_origin(), player.facing, pending_cast["level"]))
+            sounds.play("enemy")
+
         for rain_cloud in rain_clouds:
             rain_cloud.update()
             if area == "surface" and not rain_cloud.done:
@@ -1087,6 +1123,8 @@ def main():
                 spores.clear()
                 air_gusts.clear()
                 rain_clouds.clear()
+                pending_water_casts.clear()
+                pending_fire_casts.clear()
                 fireballs.clear()
                 fire_pops.clear()
                 element_stone = None

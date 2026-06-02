@@ -33,6 +33,13 @@ class Player:
         self.run_start_timer = 0
         self.run_direction = 0
         self.jump_requested = False
+        self.animation_name = None
+        self.animation_started_ticks = 0
+        self.previous_animation_name = None
+        self.previous_animation_started_ticks = 0
+        self.previous_animation_loop = True
+        self.animation_transition_frames = 0
+        self.cast_timer = 0
 
     def reset_health(self):
         self.is_big = False
@@ -50,6 +57,13 @@ class Player:
         self.run_start_timer = 0
         self.run_direction = 0
         self.jump_requested = False
+        self.animation_name = None
+        self.animation_started_ticks = 0
+        self.previous_animation_name = None
+        self.previous_animation_started_ticks = 0
+        self.previous_animation_loop = True
+        self.animation_transition_frames = 0
+        self.cast_timer = 0
 
     def target_visual_scale(self):
         return 1 if self.is_big else PLAYER_SMALL_SPRITE_SIZE / PLAYER_BIG_SPRITE_SIZE
@@ -86,6 +100,7 @@ class Player:
         self.jump_requested = False
         self.can_glide = False
         self.glide_timer = 0
+        self.reset_animation_state()
         if reset_health:
             self.reset_health()
 
@@ -113,6 +128,8 @@ class Player:
             self.vel.y = min(self.vel.y + GRAVITY, MAX_FALL_SPEED)
             self.rect.y += round(self.vel.y)
             return previous
+        if self.cast_timer > 0:
+            self.cast_timer -= 1
 
         self.vel.x = 0
         moving_left = key_down(pygame.K_LEFT) or key_down(pygame.K_a)
@@ -155,6 +172,7 @@ class Player:
             self.double_jump_available = True
             self.can_glide = False
             self.glide_timer = 0
+            self.restart_animation("jump")
             sounds.play("jump")
 
         self.rect.x += round(self.vel.x)
@@ -240,6 +258,7 @@ class Player:
         self.can_glide = True
         self.glide_timer = 0
         self.flap_timer = DOUBLE_JUMP_POSE_FRAMES
+        self.restart_animation("jump")
         sounds.play("jump")
         return True
 
@@ -252,8 +271,14 @@ class Player:
         self.flap_timer = 0
         self.vel.x *= 0.35
         self.vel.y = MUSHROOM_POUND_SPEED
+        self.restart_animation("punch")
         sounds.play("enemy")
         return True
+
+    def cast_spell(self):
+        if self.death_timer <= 0:
+            self.cast_timer = CAST_SPELL_FRAMES
+            self.restart_animation("cast")
 
     def die(self):
         if self.death_timer > 0:
@@ -266,6 +291,8 @@ class Player:
         self.shrink_timer = 0
         self.can_glide = False
         self.glide_timer = 0
+        self.cast_timer = 0
+        self.restart_animation("fall_down")
         self.vel.update(-2.5, -9)
         return "dead"
 
@@ -326,7 +353,7 @@ class Player:
             return 140
         return 0
 
-    def current_frame_name(self, ticks, level_complete_timer):
+    def current_frame_name(self, ticks, level_complete_timer, sprites=None):
         run_sequence = [
             "run_1",
             "run_1_idle_blend",
@@ -337,31 +364,125 @@ class Player:
             "idle",
             "idle_run_1_blend",
         ]
+        has_animated_run = sprites is not None and sprites.has_animation("run")
         if level_complete_timer > 0:
             if not self.on_ground:
                 return "jump" if self.vel.y < 0 else "hurt"
             if abs(self.vel.x) > 0:
-                return run_sequence[(ticks // 75) % len(run_sequence)]
+                return "run" if has_animated_run else run_sequence[(ticks // 75) % len(run_sequence)]
             return "victory"
         if self.death_timer > 0:
             return "hurt"
+        if self.cast_timer > 0:
+            return "cast"
         if self.ground_pounding:
             return "hurt"
         if self.flap_timer > 0:
             return "jump"
         if self.glide_timer > 0:
-            return "jump"
+            return "idle" if sprites is not None and sprites.has_animation("idle") else "jump"
         if not self.on_ground:
             return "jump" if self.vel.y < 0 else "hurt"
         if abs(self.vel.x) > 0:
-            return run_sequence[(ticks // 75) % len(run_sequence)]
+            return "run" if has_animated_run else run_sequence[(ticks // 75) % len(run_sequence)]
         return "idle"
+
+    def animation_for_frame(self, frame_name, sprites):
+        if frame_name in (
+            "run_1",
+            "run_1_idle_blend",
+            "idle_run_2_blend",
+            "run_2",
+            "run_2_idle_blend",
+            "idle_run_1_blend",
+        ) and sprites.has_animation("run"):
+            return "run", True
+        if frame_name == "idle" and sprites.has_animation("idle"):
+            return "idle", True
+        if frame_name == "jump" and sprites.has_animation("jump"):
+            return "jump", False
+        if frame_name == "cast" and sprites.has_animation("cast"):
+            return "cast", False
+        if frame_name == "cast":
+            return "idle", True
+        if frame_name == "hurt":
+            if self.death_timer > 0:
+                if sprites.has_animation("fall_down"):
+                    return "fall_down", False
+                return frame_name, True
+            if self.ground_pounding and sprites.has_animation("punch"):
+                return "punch", False
+            if sprites.has_animation("jump"):
+                return "jump", False
+        if frame_name == "victory" and sprites.has_animation("idle"):
+            return "idle", True
+        return frame_name, True
+
+    def reset_animation_state(self):
+        self.animation_name = None
+        self.animation_started_ticks = 0
+        self.previous_animation_name = None
+        self.previous_animation_started_ticks = 0
+        self.previous_animation_loop = True
+        self.animation_transition_frames = 0
+
+    def restart_animation(self, animation_name):
+        if self.animation_name == animation_name:
+            self.animation_name = None
+            self.animation_transition_frames = 0
+
+    def update_animation_transition(self, sprite_name, loop_animation, ticks):
+        if sprite_name == self.animation_name:
+            return
+        if self.animation_name:
+            self.previous_animation_name = self.animation_name
+            self.previous_animation_started_ticks = self.animation_started_ticks
+            self.previous_animation_loop = self.animation_name in ("idle", "run", "walk")
+            self.animation_transition_frames = PLAYER_ANIMATION_CROSSFADE_FRAMES
+        else:
+            self.previous_animation_name = None
+            self.previous_animation_started_ticks = 0
+            self.previous_animation_loop = True
+            self.animation_transition_frames = 0
+        self.animation_name = sprite_name
+        self.animation_started_ticks = 0 if loop_animation else ticks
+
+    def prepared_sprite(self, sprite, draw_rect, ticks, sprite_name):
+        if not sprite:
+            return None, None
+        if self.flap_timer > 0 and self.death_timer == 0:
+            flap_scale = 1 + math.sin((1 - self.flap_timer / DOUBLE_JUMP_POSE_FRAMES) * math.pi) * 0.12
+            sprite = pygame.transform.scale(sprite, (round(sprite.get_width() * flap_scale), round(sprite.get_height() * flap_scale)))
+        if self.shrink_timer > 0:
+            scaled_size = self.visual_sprite_size()
+            sprite = pygame.transform.scale(sprite, (scaled_size, scaled_size))
+        sprite_rect = sprite.get_rect()
+        sprite_rect.centerx = draw_rect.centerx
+        sprite_rect.bottom = draw_rect.bottom + 10
+        if self.death_timer > 0 and sprite_name != "fall_down":
+            sprite = pygame.transform.rotate(sprite, math.sin(self.death_timer * 0.22) * 18)
+            sprite_rect = sprite.get_rect(center=sprite_rect.center)
+        blink_interval = self.run_blink_interval()
+        if blink_interval > 0 and self.death_timer == 0:
+            sprite = sprite.copy()
+            if (ticks // blink_interval) % 2 == 0:
+                sprite.set_alpha(128)
+        return sprite, sprite_rect
 
     def draw(self, surface, camera_x, sprites, ticks, level_complete_timer):
         draw_rect = self.rect.move(-camera_x, 0)
-        frame_name = self.current_frame_name(ticks, level_complete_timer)
+        frame_name = self.current_frame_name(ticks, level_complete_timer, sprites)
+        sprite_name, loop_animation = self.animation_for_frame(frame_name, sprites)
+        self.update_animation_transition(sprite_name, loop_animation, ticks)
         use_small_frame = not self.is_big and self.shrink_timer <= 0
-        sprite = sprites.get(frame_name, self.facing, "small" if use_small_frame else "big")
+        sprite = sprites.get(
+            sprite_name,
+            self.facing,
+            "small" if use_small_frame else "big",
+            ticks,
+            loop_animation,
+            self.animation_started_ticks,
+        )
         should_blink = self.invincible_timer > 0 and self.death_timer == 0 and (ticks // 90) % 2 == 0
 
         if self.death_timer > 0:
@@ -377,23 +498,27 @@ class Player:
             return
 
         if sprite:
-            if self.flap_timer > 0 and self.death_timer == 0:
-                flap_scale = 1 + math.sin((1 - self.flap_timer / DOUBLE_JUMP_POSE_FRAMES) * math.pi) * 0.12
-                sprite = pygame.transform.scale(sprite, (round(sprite.get_width() * flap_scale), round(sprite.get_height() * flap_scale)))
-            if self.shrink_timer > 0:
-                scaled_size = self.visual_sprite_size()
-                sprite = pygame.transform.scale(sprite, (scaled_size, scaled_size))
-            sprite_rect = sprite.get_rect()
-            sprite_rect.centerx = draw_rect.centerx
-            sprite_rect.bottom = draw_rect.bottom + 10
-            if self.death_timer > 0:
-                sprite = pygame.transform.rotate(sprite, math.sin(self.death_timer * 0.22) * 18)
-                sprite_rect = sprite.get_rect(center=sprite_rect.center)
-            blink_interval = self.run_blink_interval()
-            if blink_interval > 0 and self.death_timer == 0:
-                sprite = sprite.copy()
-                if (ticks // blink_interval) % 2 == 0:
-                    sprite.set_alpha(128)
+            sprite, sprite_rect = self.prepared_sprite(sprite, draw_rect, ticks, sprite_name)
+            if self.animation_transition_frames > 0 and self.previous_animation_name:
+                previous_sprite = sprites.get(
+                    self.previous_animation_name,
+                    self.facing,
+                    "small" if use_small_frame else "big",
+                    ticks,
+                    self.previous_animation_loop,
+                    self.previous_animation_started_ticks,
+                )
+                previous_sprite, previous_rect = self.prepared_sprite(previous_sprite, draw_rect, ticks, self.previous_animation_name)
+                if previous_sprite:
+                    progress = PLAYER_ANIMATION_CROSSFADE_FRAMES - self.animation_transition_frames + 1
+                    current_alpha = round(255 * progress / (PLAYER_ANIMATION_CROSSFADE_FRAMES + 1))
+                    previous_alpha = 255 - current_alpha
+                    previous_sprite = previous_sprite.copy()
+                    sprite = sprite.copy()
+                    previous_sprite.set_alpha(previous_alpha)
+                    sprite.set_alpha(current_alpha)
+                    surface.blit(previous_sprite, previous_rect)
+                self.animation_transition_frames -= 1
             surface.blit(sprite, sprite_rect)
             return
 

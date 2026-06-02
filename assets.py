@@ -7,6 +7,9 @@ class PlayerSprites:
         self.frames = {}
         self.big_frames = {}
         self.small_frames = {}
+        self.animations = {}
+        self.big_animations = {}
+        self.small_animations = {}
         self.hero = hero
         frame_files = {
             "idle": "1_idle.png",
@@ -34,13 +37,38 @@ class PlayerSprites:
             self.small_frames[name] = scale_to_sprite_canvas(frame, PLAYER_SMALL_SPRITE_SIZE)
             self.frames[name] = self.big_frames[name]
         self.add_blend_frames()
+        self.load_animations()
 
-    def get(self, name, facing, size="big"):
+    def get(self, name, facing, size="big", ticks=0, loop=True, animation_started_ticks=0):
+        animation_frame = self.get_animation_frame(name, size, ticks, loop, animation_started_ticks)
+        if animation_frame:
+            if facing < 0:
+                return pygame.transform.flip(animation_frame, True, False)
+            return animation_frame
+
         source = self.small_frames if size == "small" else self.big_frames
         image = source.get(name)
         if image and facing < 0:
             return pygame.transform.flip(image, True, False)
         return image
+
+    def has_animation(self, name):
+        return name in self.big_animations and bool(self.big_animations[name])
+
+    def get_animation_frame(self, name, size, ticks, loop, animation_started_ticks):
+        source = self.small_animations if size == "small" else self.big_animations
+        frames = source.get(name)
+        if not frames:
+            return None
+        elapsed_ms = max(0, ticks - animation_started_ticks)
+        playback_rate = self.hero.get("animation_playback_rates", {}).get(name, 1.0)
+        elapsed_ms = round(elapsed_ms * playback_rate)
+        frame_index = elapsed_ms * 30 // 1000
+        if loop:
+            frame_index %= len(frames)
+        else:
+            frame_index = min(frame_index, len(frames) - 1)
+        return frames[frame_index]
 
     def add_blend_frames(self):
         blend_pairs = {
@@ -54,13 +82,82 @@ class PlayerSprites:
             self.small_frames[name] = blend_frames(self.small_frames[first], self.small_frames[second])
             self.frames[name] = self.big_frames[name]
 
+    def load_animations(self):
+        animation_dir = self.hero.get("animation_dir")
+        if not animation_dir or not animation_dir.exists():
+            return
+        for clip_dir in sorted(path for path in animation_dir.iterdir() if path.is_dir()):
+            frames = []
+            for frame_path in sorted(clip_dir.glob("*.png")):
+                frame = pygame.image.load(str(frame_path)).convert_alpha()
+                frames.append(frame)
+            if not frames:
+                continue
+            frame_indices = self.hero.get("animation_clip_frame_indices", {}).get(clip_dir.name)
+            if frame_indices:
+                frames = [frames[index] for index in frame_indices if 0 <= index < len(frames)]
+                if not frames:
+                    continue
+            clip_bounds = animation_clip_bounds(frames) if self.hero.get("animation_alpha_normalize") else None
+            target_height_ratio = self.hero.get("animation_target_height_ratio", 1.0)
+            big_canvas_size = self.hero.get("animation_big_sprite_size", PLAYER_BIG_SPRITE_SIZE)
+            small_canvas_size = self.hero.get("animation_small_sprite_size", PLAYER_SMALL_SPRITE_SIZE)
+            bottom_align_clip = clip_dir.name in self.hero.get("animation_bottom_align_clips", ())
+            per_frame_scale_clip = clip_dir.name in self.hero.get("animation_per_frame_scale_clips", ())
+            frame_bounds = [
+                animation_frame_bounds(frame) if bottom_align_clip else clip_bounds for frame in frames
+            ]
+            frame_scale_bounds = None if per_frame_scale_clip else clip_bounds
+            self.big_animations[clip_dir.name] = [
+                scale_to_sprite_canvas(frame, big_canvas_size, frame_bounds[index], target_height_ratio, frame_scale_bounds)
+                for index, frame in enumerate(frames)
+            ]
+            self.small_animations[clip_dir.name] = [
+                scale_to_sprite_canvas(frame, small_canvas_size, frame_bounds[index], target_height_ratio, frame_scale_bounds)
+                for index, frame in enumerate(frames)
+            ]
+            self.animations[clip_dir.name] = self.big_animations[clip_dir.name]
 
-def scale_to_sprite_canvas(frame, canvas_size):
+
+def animation_clip_bounds(frames, padding=4):
+    union = None
+    for frame in frames:
+        bounds = frame.get_bounding_rect()
+        if bounds.width == 0 or bounds.height == 0:
+            continue
+        if union is None:
+            union = bounds.copy()
+        else:
+            union.union_ip(bounds)
+    if union is None:
+        return None
+    union.inflate_ip(padding * 2, padding * 2)
+    union.clamp_ip(frames[0].get_rect())
+    return union
+
+
+def animation_frame_bounds(frame, padding=4):
+    bounds = frame.get_bounding_rect()
+    if bounds.width == 0 or bounds.height == 0:
+        return None
+    bounds.inflate_ip(padding * 2, padding * 2)
+    bounds.clamp_ip(frame.get_rect())
+    return bounds
+
+
+def scale_to_sprite_canvas(frame, canvas_size, source_bounds=None, target_height_ratio=1.0, scale_bounds=None):
+    if source_bounds:
+        source_bounds = source_bounds.clip(frame.get_rect())
+        if source_bounds.width > 0 and source_bounds.height > 0:
+            frame = frame.subsurface(source_bounds).copy()
     width, height = frame.get_size()
     if width <= 0 or height <= 0:
         return pygame.Surface((canvas_size, canvas_size), pygame.SRCALPHA)
 
-    scale = min(canvas_size / width, canvas_size / height)
+    target_height = canvas_size * target_height_ratio
+    scale_width = scale_bounds.width if scale_bounds else width
+    scale_height = scale_bounds.height if scale_bounds else height
+    scale = min(canvas_size / scale_width, target_height / scale_height)
     scaled_size = (max(1, round(width * scale)), max(1, round(height * scale)))
     scaled = pygame.transform.smoothscale(frame, scaled_size)
     canvas = pygame.Surface((canvas_size, canvas_size), pygame.SRCALPHA)

@@ -27,6 +27,7 @@ UNDERGROUND_LAYER_Y = SCREEN_HEIGHT
 PLAYER_SIZE = (34, 44)
 PLAYER_BIG_SPRITE_SIZE = 128
 PLAYER_SMALL_SPRITE_SIZE = 96
+PLAYER_ANIMATION_CROSSFADE_FRAMES = 3
 PLAYER_INVINCIBLE_FRAMES = FPS * 2
 PLAYER_SHRINK_FRAMES = 36
 DOUBLE_JUMP_POSE_FRAMES = 16
@@ -41,6 +42,8 @@ RAIN_CLOUD_LEVEL_EXTRA_FRAMES = 36
 RAIN_CLOUD_RISE_FRAMES = 44
 RAIN_CLOUD_WIDTH = 224
 RAIN_AREA_WIDTH = 168
+WATER_SPELL_RELEASE_FRAMES = 5
+CAST_SPELL_FRAMES = 24
 FIREBALL_SPEED = 9.0
 FIREBALL_SIZE = 18
 FIREBALL_ENEMY_HITBOX_PADDING_X = 10
@@ -207,12 +210,41 @@ HEROES = {
         "id": "tree",
         "name": "Tree Sapling",
         "frame_dir": BASE_DIR / "assets/sprites/tree_hero_frames",
+        "animation_dir": BASE_DIR / "assets/sprites/tree_hero_3d_frames",
+        "animation_alpha_normalize": True,
+        "animation_big_sprite_size": 160,
+        "animation_small_sprite_size": 120,
+        "animation_bottom_align_clips": ("jump",),
+        "animation_per_frame_scale_clips": ("jump",),
+        "animation_playback_rates": {
+            "cast": 2.0,
+        },
+        "animation_clip_frame_indices": {
+            "jump": (
+                0, 1, 2, 3, 4,
+                13, 14, 15, 16, 17, 18, 19, 20,
+                30, 31, 32, 33, 34, 35, 36, 37,
+                38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+                48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+            ),
+        },
+        "animation_target_height_ratio": 0.92,
         "jump_frame": "4_jump.png",
     },
     "mushroom": {
         "id": "mushroom",
         "name": "Magic Mushroom",
         "frame_dir": BASE_DIR / "assets/sprites/mushroom_hero_modern_frames",
+        "animation_dir": BASE_DIR / "assets/sprites/mushroom_hero_3d_frames",
+        "animation_alpha_normalize": True,
+        "animation_big_sprite_size": 160,
+        "animation_small_sprite_size": 120,
+        "animation_bottom_align_clips": ("jump",),
+        "animation_per_frame_scale_clips": ("jump",),
+        "animation_playback_rates": {
+            "cast": 2.0,
+        },
+        "animation_target_height_ratio": 0.92,
         "jump_frame": "4_jump.png",
     },
     "turtle": {

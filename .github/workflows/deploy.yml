@@ -1,0 +1,82 @@
+name: Deploy Lumentera to Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install atlas toolchain
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pygame-ce==2.5.7"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Guest unit tests
+        run: cargo test --manifest-path rust/Cargo.toml
+
+      - name: Build wasm + atlases
+        run: python tools/build_rust.py
+
+      - name: Size gates
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          wasm = Path("rust/web/guest.wasm")
+          index = Path("rust/web/atlas/index.json")
+          assert wasm.is_file(), "missing guest.wasm"
+          assert index.is_file(), "missing atlas index"
+          size = wasm.stat().st_size
+          total = sum(p.stat().st_size for p in Path("rust/web/atlas").glob("*.png"))
+          print(f"guest.wasm: {size} bytes")
+          print(f"atlas payload: {total / 1024:.1f} KiB")
+          assert size < 200_000, "guest wasm exceeded 200 KB"
+          assert total < 6_000_000, "atlas payload exceeded 6 MB"
+          PY
+
+      - name: Assemble Pages site
+        run: |
+          mkdir -p site
+          cp rust/web/index.html site/index.html
+          cp rust/web/host.js site/host.js
+          cp rust/web/style.css site/style.css
+          cp rust/web/guest.wasm site/guest.wasm
+          cp -R rust/web/atlas site/atlas
+          printf 'lum.livive.net\n' > site/CNAME
+          touch site/.nojekyll
+          find site -maxdepth 2 -type f | sort
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

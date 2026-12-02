@@ -32,8 +32,9 @@ Controls:
 - Touch buttons appear on coarse pointers / narrow screens
 - Gamepad: left stick / D-pad, A jump, B or D-pad down pound, Y or D-pad up rain, X fire
 
-There is a surface pipe past the gap. Jump onto it, press `↓`, and the guest
-transitions into the underground room. Walk into the right-wall pipe to return.
+There is a surface pipe past the first gap. Jump onto it, press `↓`, and the
+guest transitions into the underground room. Walk into the right-wall pipe to
+return. The surface route is 3,600 px with two gaps and a longer platform chain.
 
 At the far right, the refinery sinks and the Tree of Life emerges when you
 restore the level. Completion advances to the next world; after Fire, the next
@@ -84,7 +85,7 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 
 | Metric | Value |
 |---|---|
-| `guest.wasm` | **45 KiB** |
+| `guest.wasm` | **45.7 KiB** |
 | Per-world PNG payload | **~2.2 MiB** (17 world sprites + font atlas + refinery) |
 | Boot to playable (headless Chromium) | **~170 ms** |
 | Frame rate | **60 fps** |

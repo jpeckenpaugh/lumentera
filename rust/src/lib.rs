@@ -11,7 +11,7 @@ use std::vec::Vec;
 
 const W: usize = 1280;
 const H: usize = 720;
-const LEVEL_W: f32 = 2400.0;
+const LEVEL_W: f32 = 3600.0;
 const GROUND_Y: f32 = 610.0;
 const PLAYER_W: f32 = 34.0;
 const PLAYER_H: f32 = 44.0;
@@ -79,15 +79,18 @@ const INPUT_DOWN_PRESSED: u32 = 1 << 4;
 const INPUT_UP_PRESSED: u32 = 1 << 5;
 const INPUT_FIRE_PRESSED: u32 = 1 << 6;
 
-const GROUND_SEGMENTS: [(f32, f32); 2] = [(0.0, 1200.0), (1350.0, LEVEL_W)];
-const GAPS: [(f32, f32); 1] = [(1200.0, 1350.0)];
-const PLATFORMS: [(f32, f32, f32, f32); 4] = [
+const GROUND_SEGMENTS: [(f32, f32); 3] = [(0.0, 1200.0), (1350.0, 2400.0), (2550.0, LEVEL_W)];
+const GAPS: [(f32, f32); 2] = [(1200.0, 1350.0), (2400.0, 2550.0)];
+const PLATFORMS: [(f32, f32, f32, f32); 7] = [
     (300.0, 470.0, 120.0, 24.0),
     (700.0, 360.0, 210.0, 24.0),
     (880.0, 470.0, 135.0, 24.0),
     (1600.0, 400.0, 180.0, 24.0),
+    (2000.0, 470.0, 160.0, 24.0),
+    (2700.0, 400.0, 180.0, 24.0),
+    (3150.0, 470.0, 140.0, 24.0),
 ];
-const GOAL_X: f32 = 2100.0;
+const GOAL_X: f32 = 3300.0;
 const GOAL_Y: f32 = GROUND_Y - 360.0;
 const GOAL_W: f32 = 270.0;
 const GOAL_H: f32 = 360.0;
@@ -903,12 +906,15 @@ fn make_enemies(stage: u8) -> Vec<Enemy> {
     let mut enemies = vec![
         Enemy::new(600.0, 450.0, 750.0, -speed),
         Enemy::new(1800.0, 1600.0, 2000.0, speed),
+        Enemy::new(2900.0, 2700.0, 3100.0, -speed),
     ];
     if stage >= 2 {
         enemies.push(Enemy::new(1050.0, 900.0, 1150.0, speed));
+        enemies.push(Enemy::new(2250.0, 2000.0, 2380.0, -speed));
     }
     if stage >= 3 {
         enemies.push(Enemy::new(1650.0, 1500.0, 1750.0, -speed));
+        enemies.push(Enemy::new(3200.0, 3100.0, 3300.0, speed));
     }
     enemies
 }
@@ -918,29 +924,21 @@ fn make_mushrooms() -> Vec<Mushroom> {
         Mushroom::new(420.0),
         Mushroom::new(880.0),
         Mushroom::new(1780.0),
+        Mushroom::new(2650.0),
+        Mushroom::new(3180.0),
     ]
 }
 
 fn surface_solids() -> Vec<Rect> {
-    vec![
-        Rect::new(
-            GROUND_SEGMENTS[0].0,
-            GROUND_Y,
-            GROUND_SEGMENTS[0].1 - GROUND_SEGMENTS[0].0,
-            110.0,
-        ),
-        Rect::new(
-            GROUND_SEGMENTS[1].0,
-            GROUND_Y,
-            GROUND_SEGMENTS[1].1 - GROUND_SEGMENTS[1].0,
-            110.0,
-        ),
-        Rect::new(PLATFORMS[0].0, PLATFORMS[0].1, PLATFORMS[0].2, PLATFORMS[0].3),
-        Rect::new(PLATFORMS[1].0, PLATFORMS[1].1, PLATFORMS[1].2, PLATFORMS[1].3),
-        Rect::new(PLATFORMS[2].0, PLATFORMS[2].1, PLATFORMS[2].2, PLATFORMS[2].3),
-        Rect::new(PLATFORMS[3].0, PLATFORMS[3].1, PLATFORMS[3].2, PLATFORMS[3].3),
-        Rect::new(PIPE_X, PIPE_Y, PIPE_W, PIPE_H),
-    ]
+    let mut solids = Vec::new();
+    for (left, right) in GROUND_SEGMENTS {
+        solids.push(Rect::new(left, GROUND_Y, right - left, 110.0));
+    }
+    for (x, y, w, h) in PLATFORMS {
+        solids.push(Rect::new(x, y, w, h));
+    }
+    solids.push(Rect::new(PIPE_X, PIPE_Y, PIPE_W, PIPE_H));
+    solids
 }
 
 fn underground_solids() -> Vec<Rect> {
@@ -1393,21 +1391,42 @@ fn draw_sky() {
 }
 
 fn draw_clouds(camera: f32) {
-    let clouds = [(100.0, 70.0), (620.0, 120.0), (1150.0, 50.0)];
+    let clouds = [
+        (100.0, 70.0),
+        (620.0, 120.0),
+        (1150.0, 50.0),
+        (1650.0, 90.0),
+        (2250.0, 140.0),
+        (2900.0, 70.0),
+    ];
     for (x, y) in clouds {
         blit(S_CLOUD, (x - camera * 0.2) as i32, y as i32, false, 255);
     }
 }
 
 fn draw_hills(camera: f32) {
-    let hills = [(0.0, 290.0), (560.0, 310.0), (1150.0, 280.0)];
+    let hills = [
+        (0.0, 290.0),
+        (560.0, 310.0),
+        (1150.0, 280.0),
+        (1750.0, 295.0),
+        (2350.0, 305.0),
+        (3000.0, 285.0),
+    ];
     for (x, y) in hills {
         blit(S_HILL, (x - camera * 0.35) as i32, y as i32, false, 255);
     }
 }
 
 fn draw_background_trees(camera: f32) {
-    let trees = [(150.0, 430.0), (780.0, 430.0), (1450.0, 430.0)];
+    let trees = [
+        (150.0, 430.0),
+        (780.0, 430.0),
+        (1450.0, 430.0),
+        (2100.0, 430.0),
+        (2800.0, 430.0),
+        (3350.0, 430.0),
+    ];
     for (x, y) in trees {
         blit(S_TREE_BG, (x - camera * 0.7) as i32, y as i32, false, 255);
     }
@@ -1580,7 +1599,14 @@ fn draw_player(g: &Game, camera: f32) {    let p = &g.player;
 }
 
 fn draw_foreground(camera: f32) {
-    let bushes = [(250.0, 492.0), (980.0, 492.0), (1720.0, 492.0)];
+    let bushes = [
+        (250.0, 492.0),
+        (980.0, 492.0),
+        (1720.0, 492.0),
+        (2200.0, 492.0),
+        (2900.0, 492.0),
+        (3320.0, 492.0),
+    ];
     for (x, y) in bushes {
         blit(S_BUSH, (x - camera) as i32, y as i32, false, 255);
     }
@@ -1589,6 +1615,9 @@ fn draw_foreground(camera: f32) {
         (560.0, 562.0),
         (1240.0, 562.0),
         (1880.0, 562.0),
+        (2300.0, 562.0),
+        (3000.0, 562.0),
+        (3440.0, 562.0),
     ];
     for (x, y) in tufts {
         blit(S_TUFT, (x - camera) as i32, y as i32, false, 255);

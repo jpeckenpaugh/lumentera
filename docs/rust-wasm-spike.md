@@ -36,7 +36,8 @@ There is a surface pipe past the gap. Jump onto it, press `↓`, and the guest
 transitions into the underground room. Walk into the right-wall pipe to return.
 
 At the far right, the refinery sinks and the Tree of Life emerges when you
-restore the level.
+restore the level. Completion advances to the next world; after Fire, the next
+run moves to Tier 2 (more/faster enemies). Three tiers loop back to Tier 1.
 
 ## Guest ABI
 
@@ -45,6 +46,7 @@ restore the level.
 | `app_init(seed)` | allocate framebuffer, sprite slots, reset world |
 | `app_reset(seed)` | deterministic restart |
 | `app_set_world(world)` / `app_world()` | theme/hero selection |
+| `app_set_stage(stage)` / `app_stage()` | 1–3 difficulty tier |
 | `app_area()` | surface (`0`) or underground (`1`) |
 | `app_tick(input)` | one fixed 60 Hz step; returns sound-cue bitmask |
 | `app_render()` | draw the current state into the framebuffer |
@@ -75,12 +77,14 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 - Keyboard, gamepad, and touch input normalization.
 - Trajectory recorder/replayer: `G` captures per-tick input masks, `P` resets and
   replays them, then compares the end state hash (`REPLAY MATCH`).
+- Guest-owned particle bursts for stomps, pounds, mushroom restoration, and
+  level completion.
 
 ## Measured on this machine
 
 | Metric | Value |
 |---|---|
-| `guest.wasm` | **40.5 KiB** |
+| `guest.wasm` | **45 KiB** |
 | Per-world PNG payload | **~2.2 MiB** (17 world sprites + font atlas + refinery) |
 | Boot to playable (headless Chromium) | **~170 ms** |
 | Frame rate | **60 fps** |
@@ -88,6 +92,7 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 | Record/replay | captured trajectory replayed to an identical end state hash |
 | World switch | re-decodes cached sprites, resets the tick accumulator, keeps game state |
 | Pipe transition | 30-tick fade, guest-owned area switch, deterministic |
+| Tier progression | 3 tiers; more/faster enemies in tiers 2–3 |
 
 ## Deliberately out of scope
 

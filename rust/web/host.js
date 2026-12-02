@@ -126,6 +126,7 @@ let started = false;
 let worldLoading = true;
 let paused = false;
 let currentWorld = 0;
+let currentStage = 1;
 let last = 0;
 let accumulator = 0;
 let frameCount = 0;
@@ -365,6 +366,7 @@ function resetRun() {
   replayInputs = null;
   guest.exports.app_reset(0xC0FFEE);
   guest.exports.app_set_world(currentWorld);
+  guest.exports.app_set_stage(currentStage);
   setHudMessage('RUN RESET');
 }
 
@@ -376,6 +378,7 @@ function startRecording() {
   for (const key of Object.keys(pressed)) pressed[key] = false;
   guest.exports.app_reset(0xC0FFEE);
   guest.exports.app_set_world(currentWorld);
+  guest.exports.app_set_stage(currentStage);
   setReplayMessage('RECORDING', 1200);
 }
 
@@ -397,20 +400,33 @@ function startReplay() {
   for (const key of Object.keys(pressed)) pressed[key] = false;
   guest.exports.app_reset(0xC0FFEE);
   guest.exports.app_set_world(currentWorld);
+  guest.exports.app_set_stage(currentStage);
   setReplayMessage(`REPLAY ${recordedInputs.length} TICKS`, 1200);
 }
 
 async function nextWorld() {
   if (!guest || worldLoading) return;
-  const next = (currentWorld + 1) % WORLDS.length;
+  let nextWorld = currentWorld;
+  let nextStage = currentStage;
+  if (currentWorld < WORLDS.length - 1) {
+    nextWorld = currentWorld + 1;
+  } else if (currentStage < 3) {
+    nextWorld = 0;
+    nextStage = currentStage + 1;
+  } else {
+    nextWorld = 0;
+    nextStage = 1;
+    setHudMessage('CAMPAIGN COMPLETE — TIER 1', 3000);
+  }
+  currentStage = nextStage;
   recording = false;
   replayInputs = null;
   guest.exports.app_reset(0xC0FFEE);
-  await setWorld(next);
-  guest.exports.app_set_world(next);
+  await setWorld(nextWorld);
+  guest.exports.app_set_stage(nextStage);
   last = performance.now();
   accumulator = 0;
-  setHudMessage(`${WORLDS[next].name} READY`, 900);
+  setHudMessage(`${WORLDS[nextWorld].name} ${nextStage} READY`, 900);
 }
 
 async function startGame(index) {
@@ -424,6 +440,8 @@ async function startGame(index) {
   pauseEl.hidden = true;
   titleEl.hidden = true;
   hintEl.hidden = false;
+  currentStage = 1;
+  guest.exports.app_set_stage(currentStage);
   last = performance.now();
   accumulator = 0;
   canvas.focus();
@@ -575,7 +593,7 @@ function drawHud() {
     ctx.font = '14px ui-monospace, Menlo, monospace';
     ctx.fillText(`fps ${fps.toFixed(0).padStart(3, ' ')}   tick ${exports.app_ticks()}`, 28, H - 68);
     ctx.fillText(`state ${hex(exports.app_state_hash())}   fb ${hex(frameHash)}`, 28, H - 48);
-    ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   area ${area}   step 60 Hz`, 28, H - 28);
+    ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   stage ${currentStage}   area ${area}`, 28, H - 28);
   }
 
   if (hudMessage && performance.now() < hudMessageUntil) {

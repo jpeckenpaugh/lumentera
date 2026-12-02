@@ -249,6 +249,15 @@ struct Fireball {
     timer: i32,
 }
 
+struct Particle {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    life: i32,
+    color: u32,
+}
+
 struct RainCloud {
     x: f32,
     y: f32,
@@ -261,6 +270,7 @@ struct Game {
     mushrooms: Vec<Mushroom>,
     fireballs: Vec<Fireball>,
     rain: Vec<RainCloud>,
+    particles: Vec<Particle>,
     score: u32,
     lives: i32,
     ticks: u32,
@@ -271,6 +281,7 @@ struct Game {
     sounds: u32,
     seed: u32,
     world: u8,
+    stage: u8,
     area: u8,
     transition: i32,
     transition_target: u8,
@@ -282,10 +293,11 @@ impl Game {
     fn new(seed: u32) -> Self {
         Self {
             player: Player::new(),
-            enemies: make_enemies(),
+            enemies: make_enemies(1),
             mushrooms: make_mushrooms(),
             fireballs: Vec::new(),
             rain: Vec::new(),
+            particles: Vec::new(),
             score: 0,
             lives: 5,
             ticks: 0,
@@ -296,6 +308,7 @@ impl Game {
             sounds: 0,
             seed,
             world: 0,
+            stage: 1,
             area: 0,
             transition: 0,
             transition_target: 0,
@@ -485,6 +498,13 @@ impl Game {
                 self.shake = 20;
                 self.sounds |= SND_POUND;
                 self.stun_nearby();
+                self.spawn_burst(
+                    self.player.x + PLAYER_W * 0.5,
+                    self.player.y + PLAYER_H,
+                    rgba(78, 155, 74, 255),
+                    14,
+                    3.0,
+                );
             }
         }
 
@@ -522,6 +542,7 @@ impl Game {
         }
 
         let mut lost_life = false;
+        let mut bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
         for enemy in self.enemies.iter_mut() {
             if !enemy.alive {
                 continue;
@@ -532,6 +553,12 @@ impl Game {
                     enemy.squash = 24;
                     self.player.vy = JUMP_SPEED * 0.55;
                     self.sounds |= SND_ENEMY;
+                    bursts.push((
+                        enemy.x + ENEMY_W * 0.5,
+                        enemy.y + ENEMY_H * 0.5,
+                        rgba(255, 220, 90, 255),
+                        8,
+                    ));
                 } else if enemy.stun <= 0 && self.player.invincible <= 0 {
                     self.player.invincible = 120;
                     self.player.vx = -(self.player.facing as f32) * 4.0;
@@ -545,6 +572,9 @@ impl Game {
         if lost_life && self.lives <= 0 {
             self.full_reset();
             return self.sounds;
+        }
+        for (x, y, color, count) in bursts {
+            self.spawn_burst(x, y, color, count, 2.5);
         }
 
         self.update_mushrooms(player_rect);
@@ -591,6 +621,14 @@ impl Game {
         self.rain.retain(|c| c.timer > 0);
         }
 
+        for particle in self.particles.iter_mut() {
+            particle.x += particle.vx;
+            particle.y += particle.vy;
+            particle.vy += 0.22;
+            particle.life -= 1;
+        }
+        self.particles.retain(|p| p.life > 0);
+
         if self.area == 1 {
             self.update_mushrooms(player_rect);
         }
@@ -611,6 +649,13 @@ impl Game {
                 self.complete = true;
                 self.restore_timer = RESTORE_FRAMES;
                 self.sounds |= SND_COMPLETE;
+                self.spawn_burst(
+                    GOAL_X + GOAL_W * 0.5,
+                    GOAL_Y + 180.0,
+                    rgba(255, 108, 81, 255),
+                    20,
+                    3.0,
+                );
             }
         }
 
@@ -641,6 +686,7 @@ impl Game {
     }
 
     fn update_mushrooms(&mut self, player_rect: Rect) {
+        let mut bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
         for mushroom in self.mushrooms.iter_mut() {
             match mushroom.state {
                 0 => {
@@ -654,6 +700,12 @@ impl Game {
                         mushroom.state = 1;
                         mushroom.timer = 0;
                         self.sounds |= SND_SPORE;
+                        bursts.push((
+                            mushroom.x + 29.0,
+                            mushroom.y - 17.0,
+                            rgba(255, 214, 69, 255),
+                            10,
+                        ));
                     }
                 }
                 1 => {
@@ -662,10 +714,39 @@ impl Game {
                         mushroom.released = true;
                         self.score += 2 + ((mushroom.x as i32).max(0) / 7 % 2) as u32;
                         self.sounds |= SND_SPORE;
+                        bursts.push((
+                            mushroom.x + 27.0,
+                            mushroom.y - 24.0,
+                            rgba(255, 242, 160, 255),
+                            6,
+                        ));
                     }
                 }
                 _ => {}
             }
+        }
+        for (x, y, color, count) in bursts {
+            self.spawn_burst(x, y, color, count, 2.0);
+        }
+    }
+
+    fn apply_stage(&mut self) {
+        self.enemies = make_enemies(self.stage);
+    }
+
+    fn spawn_burst(&mut self, x: f32, y: f32, color: u32, count: u32, speed: f32) {
+        use std::f32::consts::TAU;
+        for i in 0..count {
+            let angle = (i as f32 / count as f32) * TAU;
+            let jitter = 0.6 + (i % 3) as f32 * 0.18;
+            self.particles.push(Particle {
+                x,
+                y,
+                vx: angle.cos() * speed * jitter,
+                vy: angle.sin() * speed * jitter - 1.2,
+                life: 24 + (i % 5) as i32 * 4,
+                color,
+            });
         }
     }
 
@@ -742,8 +823,11 @@ impl Game {
     fn full_reset(&mut self) {
         let seed = self.seed;
         let world = self.world;
+        let stage = self.stage;
         *self = Game::new(seed);
         self.world = world;
+        self.stage = stage;
+        self.apply_stage();
     }
 
     fn state_hash(&self) -> u32 {
@@ -754,6 +838,7 @@ impl Game {
         };
         mix(self.ticks);
         mix(self.world as u32);
+        mix(self.stage as u32);
         mix(self.area as u32);
         mix(self.transition as u32);
         mix(self.player.x.to_bits());
@@ -800,15 +885,32 @@ impl Game {
             mix(cloud.x.to_bits());
             mix(cloud.timer as u32);
         }
+        for particle in self.particles.iter() {
+            mix(particle.x.to_bits());
+            mix(particle.y.to_bits());
+            mix(particle.life as u32);
+        }
         h
     }
 }
 
-fn make_enemies() -> Vec<Enemy> {
-    vec![
-        Enemy::new(600.0, 450.0, 750.0, -0.75),
-        Enemy::new(1800.0, 1600.0, 2000.0, 0.75),
-    ]
+fn make_enemies(stage: u8) -> Vec<Enemy> {
+    let speed = match stage {
+        1 => 0.75,
+        2 => 1.0,
+        _ => 1.25,
+    };
+    let mut enemies = vec![
+        Enemy::new(600.0, 450.0, 750.0, -speed),
+        Enemy::new(1800.0, 1600.0, 2000.0, speed),
+    ];
+    if stage >= 2 {
+        enemies.push(Enemy::new(1050.0, 900.0, 1150.0, speed));
+    }
+    if stage >= 3 {
+        enemies.push(Enemy::new(1650.0, 1500.0, 1750.0, -speed));
+    }
+    enemies
 }
 
 fn make_mushrooms() -> Vec<Mushroom> {
@@ -886,8 +988,30 @@ pub extern "C" fn app_init(seed: u32) -> i32 {
 #[no_mangle]
 pub extern "C" fn app_reset(seed: u32) {
     unsafe {
+        let world = GAME.as_ref().map(|g| g.world).unwrap_or(0);
+        let stage = GAME.as_ref().map(|g| g.stage).unwrap_or(1);
         GAME = Some(Game::new(seed));
+        if let Some(g) = GAME.as_mut() {
+            g.world = world;
+            g.stage = stage;
+            g.apply_stage();
+        }
     }
+}
+
+#[no_mangle]
+pub extern "C" fn app_set_stage(stage: i32) {
+    unsafe {
+        if let Some(g) = GAME.as_mut() {
+            g.stage = stage.clamp(1, 3) as u8;
+            g.apply_stage();
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn app_stage() -> i32 {
+    unsafe { GAME.as_ref().map(|g| g.stage as i32).unwrap_or(1) }
 }
 
 #[no_mangle]
@@ -1053,6 +1177,7 @@ fn render(g: &mut Game) {
         draw_enemies(g, camera);
         draw_rain(g, camera);
         draw_fireballs(g, camera);
+        draw_particles(g, camera);
         draw_player(g, camera);
         draw_foreground(camera);
     } else {
@@ -1118,10 +1243,11 @@ fn draw_hud(g: &Game) {
     let panel = rgba(8, 20, 14, 255);
     fill_rect_alpha(14, 12, 640, 64, panel, 185);
     let header = format!(
-        "SPORES {}  LIVES {}  {} 1  {}",
+        "SPORES {}  LIVES {}  {} {}  {}",
         g.score,
         g.lives,
         world_name(g.world),
+        g.stage,
         area_name(g.area)
     );
     draw_text(&header, 28, 18, 1, rgba(234, 246, 239, 255));
@@ -1149,7 +1275,7 @@ fn draw_hud(g: &Game) {
             3,
             rgba(255, 212, 90, 255),
         );
-        let sub = format!("{} LEVEL 1", world_name(g.world));
+        let sub = format!("{} {} LEVEL", world_name(g.world), g.stage);
         draw_text_centered(&sub, (H / 2 + 10) as i32, 1, rgba(234, 246, 239, 255));
         draw_text_centered(
             "ENTER NEXT WORLD    R REPLAY",
@@ -1417,8 +1543,21 @@ fn draw_fireballs(g: &Game, camera: f32) {
     }
 }
 
-fn draw_player(g: &Game, camera: f32) {
-    let p = &g.player;
+fn draw_particles(g: &Game, camera: f32) {
+    for particle in g.particles.iter() {
+        let alpha = (255 * particle.life / 40).clamp(0, 255) as u32;
+        fill_rect_alpha(
+            (particle.x - camera) as i32 - 2,
+            particle.y as i32 - 2,
+            4,
+            4,
+            particle.color,
+            alpha,
+        );
+    }
+}
+
+fn draw_player(g: &Game, camera: f32) {    let p = &g.player;
     let slot = if !p.on_ground {
         S_HERO_JUMP
     } else if p.vx.abs() > 0.5 {

@@ -108,8 +108,8 @@ For a quick syntax check:
 
 ## Rust/WASM Browser Spike
 
-A separate Earth-1 spike tests a deterministic Rust guest plus a JS hypervisor
-(host-fed sprites, WebAudio, fixed-step loop). See
+A separate four-world spike tests a deterministic Rust guest plus a JS hypervisor
+(host-fed sprites, live theme swaps, WebAudio, fixed-step loop). See
 [`docs/rust-wasm-spike.md`](docs/rust-wasm-spike.md). It does not replace the
 Pygame build.
 

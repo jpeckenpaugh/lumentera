@@ -1,11 +1,11 @@
 #![allow(static_mut_refs)]
 
-//! Deterministic Earth-1 platformer kernel for the Lumentera wasm spike.
+//! Deterministic Lumentera kernel for the Rust/WASM spike.
 //!
 //! The guest owns the simulation and an RGBA8888 framebuffer. It knows nothing
 //! about the DOM, network, wall clock, or audio devices. The JS hypervisor feeds
-//! decoded sprites into sprite slots and plays the sound cues returned by
-//! `app_tick`.
+//! decoded sprites into sprite slots, swaps world themes, and plays the sound
+//! cues returned by `app_tick`.
 
 use std::vec::Vec;
 
@@ -19,6 +19,18 @@ const GRAVITY: f32 = 0.75;
 const MAX_FALL: f32 = 18.0;
 const JUMP_SPEED: f32 = -18.75;
 const WALK_SPEED: f32 = 6.0;
+const RUN_SPEED_1: f32 = 7.5;
+const RUN_SPEED_2: f32 = 10.0;
+const RUN_CHARGE_INTERVAL: u32 = 30;
+const JUMP_MULT_1: f32 = 1.414_213_6;
+const JUMP_MULT_2: f32 = 1.732_050_8;
+const DOUBLE_JUMP_SPEED: f32 = -16.5;
+const GLIDE_GRAVITY: f32 = 0.18;
+const GLIDE_MAX_FALL: f32 = 4.2;
+const GLIDE_MIN_FALL: f32 = 1.0;
+const POUND_SPEED: f32 = 22.0;
+const ABILITY_COOLDOWN: i32 = 300;
+const MAX_CHARGES: u8 = 3;
 const ENEMY_W: f32 = 34.0;
 const ENEMY_H: f32 = 30.0;
 
@@ -48,10 +60,17 @@ const SND_SPORE: u32 = 1 << 1;
 const SND_ENEMY: u32 = 1 << 2;
 const SND_COMPLETE: u32 = 1 << 3;
 const SND_HURT: u32 = 1 << 4;
+const SND_FIRE: u32 = 1 << 5;
+const SND_RAIN: u32 = 1 << 6;
+const SND_POUND: u32 = 1 << 7;
 
 const INPUT_LEFT: u32 = 1 << 0;
 const INPUT_RIGHT: u32 = 1 << 1;
+const INPUT_JUMP_HELD: u32 = 1 << 2;
 const INPUT_JUMP_PRESSED: u32 = 1 << 3;
+const INPUT_DOWN_PRESSED: u32 = 1 << 4;
+const INPUT_UP_PRESSED: u32 = 1 << 5;
+const INPUT_FIRE_PRESSED: u32 = 1 << 6;
 
 const GROUND_SEGMENTS: [(f32, f32); 2] = [(0.0, 1200.0), (1350.0, LEVEL_W)];
 const GAPS: [(f32, f32); 1] = [(1200.0, 1350.0)];
@@ -77,6 +96,11 @@ const DIRT: u32 = rgba(130, 88, 50, 255);
 const GROUND: u32 = rgba(70, 190, 92, 255);
 const PLATFORM: u32 = rgba(180, 88, 56, 255);
 const PIT: u32 = rgba(28, 20, 16, 255);
+const RAIN_DROP: u32 = rgba(96, 170, 255, 255);
+const CLOUD_DARK: u32 = rgba(120, 132, 148, 255);
+const CLOUD_LIGHT: u32 = rgba(210, 220, 232, 255);
+const FIRE_HOT: u32 = rgba(255, 220, 90, 255);
+const FIRE_CORE: u32 = rgba(236, 92, 38, 255);
 
 #[derive(Clone, Copy)]
 struct Rect {
@@ -113,6 +137,10 @@ struct Player {
     on_ground: bool,
     facing: i32,
     invincible: i32,
+    run_ticks: u32,
+    can_glide: bool,
+    double_jump_available: bool,
+    pounding: bool,
 }
 
 impl Player {
@@ -125,6 +153,10 @@ impl Player {
             on_ground: false,
             facing: 1,
             invincible: 0,
+            run_ticks: 0,
+            can_glide: false,
+            double_jump_available: true,
+            pounding: false,
         }
     }
 
@@ -139,6 +171,7 @@ struct Enemy {
     vx: f32,
     alive: bool,
     squash: i32,
+    stun: i32,
     min_x: f32,
     max_x: f32,
     anim: u32,
@@ -152,6 +185,7 @@ impl Enemy {
             vx,
             alive: true,
             squash: 0,
+            stun: 0,
             min_x,
             max_x,
             anim: 0,
@@ -183,17 +217,36 @@ impl Mushroom {
     }
 }
 
+struct Fireball {
+    x: f32,
+    y: f32,
+    vx: f32,
+    timer: i32,
+}
+
+struct RainCloud {
+    x: f32,
+    y: f32,
+    timer: i32,
+}
+
 struct Game {
     player: Player,
     enemies: Vec<Enemy>,
     mushrooms: Vec<Mushroom>,
+    fireballs: Vec<Fireball>,
+    rain: Vec<RainCloud>,
     score: u32,
     lives: i32,
     ticks: u32,
     complete: bool,
     camera: f32,
+    shake: i32,
     sounds: u32,
     seed: u32,
+    world: u8,
+    charges: [u8; 4],
+    cooldowns: [i32; 4],
 }
 
 impl Game {
@@ -202,36 +255,66 @@ impl Game {
             player: Player::new(),
             enemies: make_enemies(),
             mushrooms: make_mushrooms(),
+            fireballs: Vec::new(),
+            rain: Vec::new(),
             score: 0,
             lives: 5,
             ticks: 0,
             complete: false,
             camera: 0.0,
+            shake: 0,
             sounds: 0,
             seed,
+            world: 0,
+            charges: [MAX_CHARGES; 4],
+            cooldowns: [0; 4],
         }
     }
 
     fn tick(&mut self, input: u32) -> u32 {
         self.ticks = self.ticks.wrapping_add(1);
         self.sounds = 0;
+        if self.shake > 0 {
+            self.shake -= 1;
+        }
         if self.complete {
             return 0;
         }
 
         let left = input & INPUT_LEFT != 0;
         let right = input & INPUT_RIGHT != 0;
+        let jump_held = input & INPUT_JUMP_HELD != 0;
         let jump_pressed = input & INPUT_JUMP_PRESSED != 0;
+        let down_pressed = input & INPUT_DOWN_PRESSED != 0;
+        let up_pressed = input & INPUT_UP_PRESSED != 0;
+        let fire_pressed = input & INPUT_FIRE_PRESSED != 0;
         let prev_bottom = self.player.y + PLAYER_H;
 
         if self.player.invincible > 0 {
             self.player.invincible -= 1;
         }
 
+        if left != right {
+            self.player.run_ticks = self.player.run_ticks.saturating_add(1);
+        } else {
+            self.player.run_ticks = 0;
+        }
+        let run_level = if self.player.run_ticks >= RUN_CHARGE_INTERVAL * 2 {
+            2
+        } else if self.player.run_ticks >= RUN_CHARGE_INTERVAL {
+            1
+        } else {
+            0
+        };
+        let speed = match run_level {
+            2 => RUN_SPEED_2,
+            1 => RUN_SPEED_1,
+            _ => WALK_SPEED,
+        };
         let target = if left && !right {
-            -WALK_SPEED
+            -speed
         } else if right && !left {
-            WALK_SPEED
+            speed
         } else {
             0.0
         };
@@ -250,12 +333,62 @@ impl Game {
         }
 
         if jump_pressed && self.player.on_ground {
-            self.player.vy = JUMP_SPEED;
+            let mult = match run_level {
+                2 => JUMP_MULT_2,
+                1 => JUMP_MULT_1,
+                _ => 1.0,
+            };
+            self.player.vy = JUMP_SPEED * mult;
             self.player.on_ground = false;
+            self.player.pounding = false;
+            self.sounds |= SND_JUMP;
+        } else if jump_pressed
+            && !self.player.on_ground
+            && self.player.double_jump_available
+            && self.use_charge(2)
+        {
+            self.player.vy = DOUBLE_JUMP_SPEED;
+            self.player.double_jump_available = false;
+            self.player.can_glide = true;
+            self.player.pounding = false;
             self.sounds |= SND_JUMP;
         }
 
-        self.player.vy = (self.player.vy + GRAVITY).min(MAX_FALL);
+        if down_pressed && !self.player.on_ground && !self.player.pounding && self.use_charge(0) {
+            self.player.pounding = true;
+            self.player.vy = POUND_SPEED;
+            self.player.vx *= 0.35;
+            self.player.can_glide = false;
+            self.sounds |= SND_POUND;
+        }
+
+        if up_pressed && self.use_charge(1) {
+            self.rain.push(RainCloud {
+                x: self.player.x + PLAYER_W * 0.5,
+                y: self.player.y - 120.0,
+                timer: 180,
+            });
+            self.sounds |= SND_RAIN;
+        }
+
+        if fire_pressed && self.use_charge(3) {
+            self.fireballs.push(Fireball {
+                x: self.player.x + PLAYER_W * 0.5,
+                y: self.player.y + PLAYER_H * 0.4,
+                vx: 9.0 * self.player.facing as f32,
+                timer: 120,
+            });
+            self.sounds |= SND_FIRE;
+        }
+
+        if self.player.pounding {
+            self.player.vy = POUND_SPEED;
+        } else if !self.player.on_ground && jump_held && self.player.can_glide && self.player.vy > 0.0 {
+            self.player.vy =
+                (self.player.vy + GLIDE_GRAVITY).clamp(GLIDE_MIN_FALL, GLIDE_MAX_FALL);
+        } else {
+            self.player.vy = (self.player.vy + GRAVITY).min(MAX_FALL);
+        }
 
         let solids = solid_rects();
 
@@ -272,18 +405,31 @@ impl Game {
         }
         self.player.x = self.player.x.clamp(0.0, LEVEL_W - PLAYER_W);
 
+        let was_pounding = self.player.pounding;
         self.player.on_ground = false;
         self.player.y += self.player.vy;
+        let mut landed = false;
         for solid in solids.iter() {
             if self.player.rect().intersects(solid) {
                 if self.player.vy > 0.0 {
                     self.player.y = solid.y - PLAYER_H;
                     self.player.vy = 0.0;
                     self.player.on_ground = true;
+                    landed = true;
                 } else if self.player.vy < 0.0 {
                     self.player.y = solid.y + solid.h;
                     self.player.vy = 0.0;
                 }
+            }
+        }
+        if landed {
+            self.player.double_jump_available = true;
+            self.player.can_glide = false;
+            if was_pounding {
+                self.player.pounding = false;
+                self.shake = 20;
+                self.sounds |= SND_POUND;
+                self.stun_nearby();
             }
         }
 
@@ -292,6 +438,10 @@ impl Game {
                 if enemy.squash > 0 {
                     enemy.squash -= 1;
                 }
+                continue;
+            }
+            if enemy.stun > 0 {
+                enemy.stun -= 1;
                 continue;
             }
             enemy.x += enemy.vx;
@@ -306,6 +456,7 @@ impl Game {
         }
 
         let player_rect = self.player.rect();
+        let mut lost_life = false;
         for enemy in self.enemies.iter_mut() {
             if !enemy.alive {
                 continue;
@@ -316,24 +467,30 @@ impl Game {
                     enemy.squash = 24;
                     self.player.vy = JUMP_SPEED * 0.55;
                     self.sounds |= SND_ENEMY;
-                } else if self.player.invincible <= 0 {
+                } else if enemy.stun <= 0 && self.player.invincible <= 0 {
                     self.player.invincible = 120;
                     self.player.vx = -(self.player.facing as f32) * 4.0;
                     self.player.vy = -5.0;
                     self.lives -= 1;
                     self.sounds |= SND_HURT;
-                    if self.lives <= 0 {
-                        self.full_reset();
-                        return self.sounds;
-                    }
+                    lost_life = true;
                 }
             }
+        }
+        if lost_life && self.lives <= 0 {
+            self.full_reset();
+            return self.sounds;
         }
 
         for mushroom in self.mushrooms.iter_mut() {
             match mushroom.state {
                 0 => {
-                    let trigger = Rect::new(mushroom.x - 5.0, mushroom.y - 34.0 - 4.0, 58.0 + 10.0, 34.0 + 8.0);
+                    let trigger = Rect::new(
+                        mushroom.x - 5.0,
+                        mushroom.y - 34.0 - 4.0,
+                        58.0 + 10.0,
+                        34.0 + 8.0,
+                    );
                     if player_rect.intersects(&trigger) {
                         mushroom.state = 1;
                         mushroom.timer = 0;
@@ -352,6 +509,47 @@ impl Game {
             }
         }
 
+        for fireball in self.fireballs.iter_mut() {
+            if fireball.timer <= 0 {
+                continue;
+            }
+            fireball.x += fireball.vx;
+            fireball.timer -= 1;
+            let rect = Rect::new(fireball.x - 9.0, fireball.y - 9.0, 18.0, 18.0);
+            for enemy in self.enemies.iter_mut() {
+                if enemy.alive && rect.intersects(&enemy.rect()) {
+                    enemy.alive = false;
+                    enemy.squash = 24;
+                    fireball.timer = 0;
+                    self.sounds |= SND_ENEMY;
+                }
+            }
+            if fireball.x < -40.0 || fireball.x > LEVEL_W + 40.0 {
+                fireball.timer = 0;
+            }
+        }
+        self.fireballs.retain(|f| f.timer > 0);
+
+        for cloud in self.rain.iter_mut() {
+            if cloud.timer > 0 {
+                cloud.timer -= 1;
+            }
+            if cloud.timer % 20 == 0 {
+                for mushroom in self.mushrooms.iter_mut() {
+                    if mushroom.state == 1
+                        && !mushroom.released
+                        && (mushroom.x - cloud.x).abs() < 96.0
+                    {
+                        mushroom.released = true;
+                        mushroom.timer = 34;
+                        self.score += 5;
+                        self.sounds |= SND_SPORE;
+                    }
+                }
+            }
+        }
+        self.rain.retain(|c| c.timer > 0);
+
         if self.player.y > 820.0 {
             self.lives -= 1;
             self.sounds |= SND_HURT;
@@ -368,6 +566,22 @@ impl Game {
             self.sounds |= SND_COMPLETE;
         }
 
+        for i in 0..4 {
+            if self.charges[i] < MAX_CHARGES {
+                if self.cooldowns[i] > 0 {
+                    self.cooldowns[i] -= 1;
+                }
+                if self.cooldowns[i] <= 0 {
+                    self.charges[i] += 1;
+                    self.cooldowns[i] = if self.charges[i] < MAX_CHARGES {
+                        ABILITY_COOLDOWN
+                    } else {
+                        0
+                    };
+                }
+            }
+        }
+
         let target_camera = (self.player.x + PLAYER_W * 0.5 - W as f32 * 0.5)
             .clamp(0.0, LEVEL_W - W as f32);
         self.camera += (target_camera - self.camera) * 0.15;
@@ -375,15 +589,38 @@ impl Game {
         self.sounds
     }
 
+    fn use_charge(&mut self, index: usize) -> bool {
+        if self.charges[index] == 0 {
+            return false;
+        }
+        self.charges[index] -= 1;
+        self.cooldowns[index] = ABILITY_COOLDOWN;
+        true
+    }
+
+    fn stun_nearby(&mut self) {
+        let center = self.player.x + PLAYER_W * 0.5;
+        for enemy in self.enemies.iter_mut() {
+            if enemy.alive && (enemy.x - center).abs() < 280.0 {
+                enemy.stun = 120;
+            }
+        }
+    }
+
     fn respawn_player(&mut self) {
         self.player = Player::new();
         self.player.invincible = 90;
+        self.player.double_jump_available = true;
         self.camera = 0.0;
+        self.fireballs.clear();
+        self.rain.clear();
     }
 
     fn full_reset(&mut self) {
         let seed = self.seed;
+        let world = self.world;
         *self = Game::new(seed);
+        self.world = world;
     }
 
     fn state_hash(&self) -> u32 {
@@ -393,6 +630,7 @@ impl Game {
             h = h.wrapping_mul(0x0100_0193);
         };
         mix(self.ticks);
+        mix(self.world as u32);
         mix(self.player.x.to_bits());
         mix(self.player.y.to_bits());
         mix(self.player.vx.to_bits());
@@ -400,21 +638,41 @@ impl Game {
         mix(self.player.facing as u32);
         mix(self.player.invincible as u32);
         mix(self.player.on_ground as u32);
+        mix(self.player.run_ticks);
+        mix(self.player.pounding as u32);
+        mix(self.player.can_glide as u32);
+        mix(self.player.double_jump_available as u32);
         mix(self.score);
         mix(self.lives as u32);
         mix(self.complete as u32);
         mix(self.camera.to_bits());
+        for charge in self.charges {
+            mix(charge as u32);
+        }
+        for cooldown in self.cooldowns {
+            mix(cooldown as u32);
+        }
         for enemy in self.enemies.iter() {
             mix(enemy.x.to_bits());
             mix(enemy.y.to_bits());
             mix(enemy.alive as u32);
             mix(enemy.squash as u32);
+            mix(enemy.stun as u32);
         }
         for mushroom in self.mushrooms.iter() {
             mix(mushroom.x.to_bits());
             mix(mushroom.state as u32);
             mix(mushroom.timer as u32);
             mix(mushroom.released as u32);
+        }
+        for fireball in self.fireballs.iter() {
+            mix(fireball.x.to_bits());
+            mix(fireball.y.to_bits());
+            mix(fireball.timer as u32);
+        }
+        for cloud in self.rain.iter() {
+            mix(cloud.x.to_bits());
+            mix(cloud.timer as u32);
         }
         h
     }
@@ -437,8 +695,18 @@ fn make_mushrooms() -> Vec<Mushroom> {
 
 fn solid_rects() -> [Rect; 6] {
     [
-        Rect::new(GROUND_SEGMENTS[0].0, GROUND_Y, GROUND_SEGMENTS[0].1 - GROUND_SEGMENTS[0].0, 110.0),
-        Rect::new(GROUND_SEGMENTS[1].0, GROUND_Y, GROUND_SEGMENTS[1].1 - GROUND_SEGMENTS[1].0, 110.0),
+        Rect::new(
+            GROUND_SEGMENTS[0].0,
+            GROUND_Y,
+            GROUND_SEGMENTS[0].1 - GROUND_SEGMENTS[0].0,
+            110.0,
+        ),
+        Rect::new(
+            GROUND_SEGMENTS[1].0,
+            GROUND_Y,
+            GROUND_SEGMENTS[1].1 - GROUND_SEGMENTS[1].0,
+            110.0,
+        ),
         Rect::new(PLATFORMS[0].0, PLATFORMS[0].1, PLATFORMS[0].2, PLATFORMS[0].3),
         Rect::new(PLATFORMS[1].0, PLATFORMS[1].1, PLATFORMS[1].2, PLATFORMS[1].3),
         Rect::new(PLATFORMS[2].0, PLATFORMS[2].1, PLATFORMS[2].2, PLATFORMS[2].3),
@@ -466,6 +734,34 @@ pub extern "C" fn app_init(seed: u32) -> i32 {
 pub extern "C" fn app_reset(seed: u32) {
     unsafe {
         GAME = Some(Game::new(seed));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn app_set_world(world: i32) {
+    unsafe {
+        if let Some(g) = GAME.as_mut() {
+            g.world = world.clamp(0, 3) as u8;
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn app_world() -> i32 {
+    unsafe { GAME.as_ref().map(|g| g.world as i32).unwrap_or(0) }
+}
+
+#[no_mangle]
+pub extern "C" fn app_charges() -> u32 {
+    unsafe {
+        GAME.as_ref()
+            .map(|g| {
+                (g.charges[0] as u32)
+                    | ((g.charges[1] as u32) << 8)
+                    | ((g.charges[2] as u32) << 16)
+                    | ((g.charges[3] as u32) << 24)
+            })
+            .unwrap_or(0)
     }
 }
 
@@ -578,18 +874,27 @@ pub extern "C" fn app_sprite_count() -> i32 {
 // ---------------------------------------------------------------------------
 
 fn render(g: &mut Game) {
+    let shake = if g.shake > 0 {
+        ((g.ticks as f32 * 1.9).sin() * (10.0 * g.shake as f32 / 20.0)) as f32
+    } else {
+        0.0
+    };
+    let camera = g.camera + shake;
+
     draw_sky();
-    draw_clouds(g.camera);
-    draw_hills(g.camera);
-    draw_background_trees(g.camera);
-    draw_pits(g.camera);
-    draw_ground(g.camera);
-    draw_platforms(g.camera);
-    draw_goal(g.camera);
-    draw_mushrooms(g);
-    draw_enemies(g);
-    draw_player(g);
-    draw_foreground(g.camera);
+    draw_clouds(camera);
+    draw_hills(camera);
+    draw_background_trees(camera);
+    draw_pits(camera);
+    draw_ground(camera);
+    draw_platforms(camera);
+    draw_goal(camera);
+    draw_mushrooms(g, camera);
+    draw_enemies(g, camera);
+    draw_rain(g, camera);
+    draw_fireballs(g, camera);
+    draw_player(g, camera);
+    draw_foreground(camera);
 }
 
 fn draw_sky() {
@@ -674,19 +979,19 @@ fn draw_goal(camera: f32) {
     blit(S_GOAL, (GOAL_X - camera) as i32, GOAL_Y as i32, false, 255);
 }
 
-fn draw_mushrooms(g: &Game) {
+fn draw_mushrooms(g: &Game, camera: f32) {
     for mushroom in g.mushrooms.iter() {
         match mushroom.state {
             0 => blit(
                 S_DEAD,
-                (mushroom.x - g.camera) as i32,
+                (mushroom.x - camera) as i32,
                 (mushroom.y - 34.0) as i32,
                 false,
                 255,
             ),
             1 => blit(
                 S_BABY,
-                (mushroom.x - g.camera) as i32,
+                (mushroom.x - camera) as i32,
                 (mushroom.y - 48.0) as i32,
                 false,
                 255,
@@ -696,7 +1001,7 @@ fn draw_mushrooms(g: &Game) {
     }
 }
 
-fn draw_enemies(g: &Game) {
+fn draw_enemies(g: &Game, camera: f32) {
     for enemy in g.enemies.iter() {
         if !enemy.alive {
             continue;
@@ -707,13 +1012,38 @@ fn draw_enemies(g: &Game) {
             1 => S_ENEMY1,
             _ => S_ENEMY2,
         };
-        let x = (enemy.x + ENEMY_W * 0.5 - 36.0 - g.camera) as i32;
+        let x = (enemy.x + ENEMY_W * 0.5 - 36.0 - camera) as i32;
         let y = (enemy.y + ENEMY_H * 0.5 - 36.0) as i32;
-        blit(slot, x, y, enemy.vx < 0.0, 255);
+        let alpha = if enemy.stun > 0 { 150 } else { 255 };
+        blit(slot, x, y, enemy.vx < 0.0, alpha);
     }
 }
 
-fn draw_player(g: &Game) {
+fn draw_rain(g: &Game, camera: f32) {
+    for cloud in g.rain.iter() {
+        let x = (cloud.x - camera) as i32;
+        let y = cloud.y as i32;
+        fill_rect(x - 70, y + 20, 140, 26, CLOUD_DARK);
+        fill_rect(x - 86, y + 30, 172, 18, CLOUD_DARK);
+        fill_rect(x - 58, y + 12, 116, 18, CLOUD_LIGHT);
+        for i in 0..12 {
+            let drop_x = x - 80 + ((i * 37 + (g.ticks as i32 / 3)) % 160);
+            let drop_y = y + 44 + ((i * 19 + (g.ticks as i32 / 2)) % 80);
+            fill_rect(drop_x, drop_y, 2, 10, RAIN_DROP);
+        }
+    }
+}
+
+fn draw_fireballs(g: &Game, camera: f32) {
+    for fireball in g.fireballs.iter() {
+        let x = (fireball.x - camera) as i32;
+        let y = fireball.y as i32;
+        fill_rect(x - 10, y - 10, 20, 20, FIRE_CORE);
+        fill_rect(x - 5, y - 5, 10, 10, FIRE_HOT);
+    }
+}
+
+fn draw_player(g: &Game, camera: f32) {
     let p = &g.player;
     let slot = if !p.on_ground {
         S_HERO_JUMP
@@ -731,7 +1061,7 @@ fn draw_player(g: &Game) {
     } else {
         255
     };
-    let x = (p.x + PLAYER_W * 0.5 - 80.0 - g.camera) as i32;
+    let x = (p.x + PLAYER_W * 0.5 - 80.0 - camera) as i32;
     let y = (p.y + PLAYER_H - 160.0) as i32;
     blit(slot, x, y, p.facing < 0, alpha);
 }
@@ -741,7 +1071,12 @@ fn draw_foreground(camera: f32) {
     for (x, y) in bushes {
         blit(S_BUSH, (x - camera) as i32, y as i32, false, 255);
     }
-    let tufts = [(110.0, 562.0), (560.0, 562.0), (1240.0, 562.0), (1880.0, 562.0)];
+    let tufts = [
+        (110.0, 562.0),
+        (560.0, 562.0),
+        (1240.0, 562.0),
+        (1880.0, 562.0),
+    ];
     for (x, y) in tufts {
         blit(S_TUFT, (x - camera) as i32, y as i32, false, 255);
     }
@@ -752,7 +1087,9 @@ fn draw_foreground(camera: f32) {
 // ---------------------------------------------------------------------------
 
 fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
-    (a as f32 + (b as f32 - a as f32) * t).round().clamp(0.0, 255.0) as u8
+    (a as f32 + (b as f32 - a as f32) * t)
+        .round()
+        .clamp(0.0, 255.0) as u8
 }
 
 fn fill_rect(x: i32, y: i32, w: i32, h: i32, color: u32) {

@@ -65,15 +65,18 @@ body {
 
 #hint {
   position: absolute;
-  left: 50%;
-  bottom: 10px;
-  transform: translateX(-50%);
+  right: 14px;
+  bottom: 12px;
   padding: 7px 14px;
   border-radius: 999px;
   background: var(--panel);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   letter-spacing: 0.02em;
   pointer-events: none;
   opacity: 0.9;
+  white-space: nowrap;
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

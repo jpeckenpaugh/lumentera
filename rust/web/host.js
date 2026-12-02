@@ -1,31 +1,109 @@
-// Lumentera Rust/WASM spike hypervisor.
+// Lumentera Rust/WASM hypervisor.
 //
-// The guest is a deterministic Earth-1 kernel. This file owns everything the
-// guest deliberately does not: asset fetch/decode/staging, input, the fixed-step
-// clock, WebAudio, canvas presentation, and the HUD overlay.
+// The guest is a deterministic kernel. This file owns everything the guest
+// deliberately does not: asset fetch/decode/staging, world theme swaps, input,
+// the fixed-step clock, WebAudio, canvas presentation, and the HUD overlay.
 
 const W = 1280;
 const H = 720;
 const STEP_MS = 1000 / 60;
 
-const SPRITES = [
-  { slot: 0, url: '../../assets/sprites/tree_hero_frames/1_idle.png', w: 160, h: 160, fit: 'contain-bottom' },
-  { slot: 1, url: '../../assets/sprites/tree_hero_frames/2_run_1.png', w: 160, h: 160, fit: 'contain-bottom' },
-  { slot: 2, url: '../../assets/sprites/tree_hero_frames/3_run_2.png', w: 160, h: 160, fit: 'contain-bottom' },
-  { slot: 3, url: '../../assets/sprites/tree_hero_frames/4_jump.png', w: 160, h: 160, fit: 'contain-bottom' },
-  { slot: 4, url: '../../assets/sprites/extractor_worker/1_walk.png', w: 72, h: 72, fit: 'stretch' },
-  { slot: 5, url: '../../assets/sprites/extractor_worker/2_walk.png', w: 72, h: 72, fit: 'stretch' },
-  { slot: 6, url: '../../assets/sprites/extractor_worker/3_walk.png', w: 72, h: 72, fit: 'stretch' },
-  { slot: 7, url: '../../assets/sprites/restoration/dead_mushroom.png', w: 58, h: 34, fit: 'stretch' },
-  { slot: 8, url: '../../assets/sprites/restoration/baby_mushroom.png', w: 54, h: 48, fit: 'stretch' },
-  { slot: 10, url: '../../assets/sprites/nature/tree_of_life.png', w: 270, h: 360, fit: 'stretch' },
-  { slot: 11, url: '../../assets/sprites/environment/grass_tile.png', w: 550, h: 101, fit: 'stretch' },
-  { slot: 12, url: '../../assets/sprites/environment/hills/hill_01.png', w: 512, h: 320, fit: 'stretch' },
-  { slot: 13, url: '../../assets/sprites/environment/clouds/cloud_01.png', w: 384, h: 192, fit: 'stretch' },
-  { slot: 14, url: '../../assets/sprites/nature/tree_bg_01.png', w: 84, h: 180, fit: 'stretch' },
-  { slot: 15, url: '../../assets/sprites/nature/bush_01.png', w: 145, h: 118, fit: 'stretch' },
-  { slot: 16, url: '../../assets/sprites/nature/grass_tuft_01.png', w: 102, h: 48, fit: 'stretch' },
+const WORLDS = [
+  {
+    name: 'EARTH',
+    hero: {
+      idle: '../../assets/sprites/tree_hero_frames/1_idle.png',
+      run1: '../../assets/sprites/tree_hero_frames/2_run_1.png',
+      run2: '../../assets/sprites/tree_hero_frames/3_run_2.png',
+      jump: '../../assets/sprites/tree_hero_frames/4_jump.png',
+    },
+    grass: '../../assets/sprites/environment/grass_tile.png',
+    hill: '../../assets/sprites/environment/hills/hill_01.png',
+    cloud: '../../assets/sprites/environment/clouds/cloud_01.png',
+    tree: '../../assets/sprites/nature/tree_bg_01.png',
+    bush: '../../assets/sprites/nature/bush_01.png',
+    tuft: '../../assets/sprites/nature/grass_tuft_01.png',
+    goal: '../../assets/sprites/nature/tree_of_life.png',
+  },
+  {
+    name: 'WATER',
+    hero: {
+      idle: '../../assets/sprites/mushroom_hero_modern_frames/1_idle.png',
+      run1: '../../assets/sprites/mushroom_hero_modern_frames/2_run_1.png',
+      run2: '../../assets/sprites/mushroom_hero_modern_frames/3_run_2.png',
+      jump: '../../assets/sprites/mushroom_hero_modern_frames/4_jump.png',
+    },
+    grass: '../../assets/sprites/environment/water/grass_strip.png',
+    hill: '../../assets/sprites/environment/water/hills/hill_01.png',
+    cloud: '../../assets/sprites/environment/water/clouds/cloud_01.png',
+    tree: '../../assets/sprites/nature/water/tree_bg_01.png',
+    bush: '../../assets/sprites/nature/water/bush_01.png',
+    tuft: '../../assets/sprites/nature/water/grass_tuft_01.png',
+    goal: '../../assets/sprites/nature/water/tree_of_life.png',
+  },
+  {
+    name: 'AIR',
+    hero: {
+      idle: '../../assets/sprites/winged_turtle_modern_frames/1_idle.png',
+      run1: '../../assets/sprites/winged_turtle_modern_frames/2_run_1.png',
+      run2: '../../assets/sprites/winged_turtle_modern_frames/3_run_2.png',
+      jump: '../../assets/sprites/winged_turtle_modern_frames/4_jump_flap.png',
+    },
+    grass: '../../assets/sprites/environment/air/grass_strip.png',
+    hill: '../../assets/sprites/environment/air/hills/hill_01.png',
+    cloud: '../../assets/sprites/environment/air/clouds/cloud_01.png',
+    tree: '../../assets/sprites/nature/air/tree_bg_01.png',
+    bush: '../../assets/sprites/nature/air/bush_01.png',
+    tuft: '../../assets/sprites/nature/air/grass_tuft_01.png',
+    goal: '../../assets/sprites/nature/air/tree_of_life.png',
+  },
+  {
+    name: 'FIRE',
+    hero: {
+      idle: '../../assets/sprites/wolf_hero_frames/1_idle.png',
+      run1: '../../assets/sprites/wolf_hero_frames/2_run_1.png',
+      run2: '../../assets/sprites/wolf_hero_frames/3_run_2.png',
+      jump: '../../assets/sprites/wolf_hero_frames/4_jump.png',
+    },
+    grass: '../../assets/sprites/environment/fire/grass_strip.png',
+    hill: '../../assets/sprites/environment/fire/hills/hill_01.png',
+    cloud: '../../assets/sprites/environment/fire/clouds/cloud_01.png',
+    tree: '../../assets/sprites/nature/fire/tree_bg_01.png',
+    bush: '../../assets/sprites/nature/fire/bush_01.png',
+    tuft: '../../assets/sprites/nature/fire/grass_tuft_01.png',
+    goal: '../../assets/sprites/nature/fire/tree_of_life.png',
+  },
 ];
+
+const ENEMY = [
+  '../../assets/sprites/extractor_worker/1_walk.png',
+  '../../assets/sprites/extractor_worker/2_walk.png',
+  '../../assets/sprites/extractor_worker/3_walk.png',
+];
+const DEAD = '../../assets/sprites/restoration/dead_mushroom.png';
+const BABY = '../../assets/sprites/restoration/baby_mushroom.png';
+
+function worldSprites(world) {
+  const theme = WORLDS[world];
+  return [
+    { slot: 0, url: theme.hero.idle, w: 160, h: 160, fit: 'contain-bottom' },
+    { slot: 1, url: theme.hero.run1, w: 160, h: 160, fit: 'contain-bottom' },
+    { slot: 2, url: theme.hero.run2, w: 160, h: 160, fit: 'contain-bottom' },
+    { slot: 3, url: theme.hero.jump, w: 160, h: 160, fit: 'contain-bottom' },
+    { slot: 4, url: ENEMY[0], w: 72, h: 72, fit: 'stretch' },
+    { slot: 5, url: ENEMY[1], w: 72, h: 72, fit: 'stretch' },
+    { slot: 6, url: ENEMY[2], w: 72, h: 72, fit: 'stretch' },
+    { slot: 7, url: DEAD, w: 58, h: 34, fit: 'stretch' },
+    { slot: 8, url: BABY, w: 54, h: 48, fit: 'stretch' },
+    { slot: 10, url: theme.goal, w: 270, h: 360, fit: 'cover' },
+    { slot: 11, url: theme.grass, w: 550, h: 101, fit: 'cover-top' },
+    { slot: 12, url: theme.hill, w: 512, h: 320, fit: 'cover' },
+    { slot: 13, url: theme.cloud, w: 384, h: 192, fit: 'cover' },
+    { slot: 14, url: theme.tree, w: 84, h: 180, fit: 'cover' },
+    { slot: 15, url: theme.bush, w: 145, h: 118, fit: 'cover' },
+    { slot: 16, url: theme.tuft, w: 102, h: 48, fit: 'cover' },
+  ];
+}
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -36,6 +114,8 @@ const hintEl = document.getElementById('hint');
 let guest = null;
 let image = null;
 let running = false;
+let worldLoading = true;
+let currentWorld = 0;
 let last = 0;
 let accumulator = 0;
 let frameCount = 0;
@@ -47,11 +127,11 @@ let hudMessageUntil = 0;
 let soundEvents = 0;
 let bootStarted = performance.now();
 
-const held = { left: false, right: false, jump: false };
-let jumpPressed = false;
+const held = { left: false, right: false, jump: false, down: false, up: false };
+const pressed = { jump: false, down: false, up: false, fire: false };
 
 // ---------------------------------------------------------------------------
-// Audio: the hypervisor owns the device, the guest only emits cue bits.
+// Audio
 // ---------------------------------------------------------------------------
 
 let audioCtx = null;
@@ -102,42 +182,83 @@ function playSounds(mask) {
   if (mask & 4) { sequence([[260, 0.07], [180, 0.08], [120, 0.07]], 'sawtooth'); soundEvents += 1; }
   if (mask & 8) { sequence([[620, 0.08], [780, 0.08], [930, 0.1], [1240, 0.16]], 'triangle'); soundEvents += 1; }
   if (mask & 16) { sequence([[420, 0.08], [300, 0.09], [190, 0.14]], 'sawtooth'); soundEvents += 1; }
+  if (mask & 32) { sequence([[880, 0.05], [660, 0.05], [440, 0.08]], 'sawtooth'); soundEvents += 1; }
+  if (mask & 64) { sequence([[1200, 0.05], [1500, 0.06], [1800, 0.08]], 'sine'); soundEvents += 1; }
+  if (mask & 128) { sequence([[110, 0.08], [70, 0.12]], 'triangle', 0.3); soundEvents += 1; }
 }
 
 // ---------------------------------------------------------------------------
-// Asset staging: host decodes and pre-scales, guest receives RGBA slots.
+// Asset staging
 // ---------------------------------------------------------------------------
 
+const spriteCache = new Map();
+
 async function loadSprite(exports, spec) {
-  const response = await fetch(spec.url, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`${spec.url} -> HTTP ${response.status}`);
-  const blob = await response.blob();
-  const bitmap = await createImageBitmap(blob);
+  const key = `${spec.url}|${spec.w}x${spec.h}|${spec.fit}`;
+  let pixels = spriteCache.get(key);
+  if (!pixels) {
+    const response = await fetch(spec.url, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`${spec.url} -> HTTP ${response.status}`);
+    const bitmap = await createImageBitmap(await response.blob());
 
-  const work = document.createElement('canvas');
-  work.width = spec.w;
-  work.height = spec.h;
-  const wctx = work.getContext('2d', { willReadFrequently: true });
-  wctx.imageSmoothingEnabled = true;
-  wctx.imageSmoothingQuality = 'high';
-  wctx.clearRect(0, 0, spec.w, spec.h);
+    const work = document.createElement('canvas');
+    work.width = spec.w;
+    work.height = spec.h;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    wctx.imageSmoothingEnabled = true;
+    wctx.imageSmoothingQuality = 'high';
+    wctx.clearRect(0, 0, spec.w, spec.h);
 
-  if (spec.fit === 'contain-bottom') {
-    const scale = Math.min(spec.w / bitmap.width, spec.h / bitmap.height);
-    const dw = Math.max(1, Math.round(bitmap.width * scale));
-    const dh = Math.max(1, Math.round(bitmap.height * scale));
-    wctx.drawImage(bitmap, Math.round((spec.w - dw) / 2), spec.h - dh, dw, dh);
-  } else {
-    wctx.drawImage(bitmap, 0, 0, spec.w, spec.h);
+    const bw = bitmap.width;
+    const bh = bitmap.height;
+    if (spec.fit === 'contain-bottom') {
+      const scale = Math.min(spec.w / bw, spec.h / bh);
+      const dw = Math.max(1, Math.round(bw * scale));
+      const dh = Math.max(1, Math.round(bh * scale));
+      wctx.drawImage(bitmap, Math.round((spec.w - dw) / 2), spec.h - dh, dw, dh);
+    } else if (spec.fit === 'cover' || spec.fit === 'cover-top') {
+      const scale = Math.max(spec.w / bw, spec.h / bh);
+      const dw = Math.max(1, Math.round(bw * scale));
+      const dh = Math.max(1, Math.round(bh * scale));
+      const dx = Math.round((spec.w - dw) / 2);
+      const dy = spec.fit === 'cover-top' ? 0 : Math.round((spec.h - dh) / 2);
+      wctx.drawImage(bitmap, dx, dy, dw, dh);
+    } else {
+      wctx.drawImage(bitmap, 0, 0, spec.w, spec.h);
+    }
+    bitmap.close?.();
+    pixels = wctx.getImageData(0, 0, spec.w, spec.h).data;
+    spriteCache.set(key, pixels);
   }
-  bitmap.close?.();
 
-  const pixels = wctx.getImageData(0, 0, spec.w, spec.h).data;
   const staging = exports.app_sprite_staging_ptr();
   const heap = new Uint8Array(exports.memory.buffer);
   heap.set(pixels, staging);
   if (!exports.app_sprite_commit(spec.slot, spec.w, spec.h)) {
     throw new Error(`guest rejected sprite slot ${spec.slot}`);
+  }
+}
+
+async function setWorld(index) {
+  if (!guest || worldLoading || index === currentWorld) return;
+  worldLoading = true;
+  loadingEl.hidden = false;
+  loadingEl.textContent = `Loading ${WORLDS[index].name}…`;
+  try {
+    for (const spec of worldSprites(index)) {
+      await loadSprite(guest.exports, spec);
+    }
+    guest.exports.app_set_world(index);
+    currentWorld = index;
+    setHudMessage(`${WORLDS[index].name} READY`, 900);
+  } catch (error) {
+    console.error(error);
+    setHudMessage('WORLD LOAD FAILED', 2000);
+  } finally {
+    loadingEl.hidden = true;
+    worldLoading = false;
+    last = performance.now();
+    accumulator = 0;
   }
 }
 
@@ -151,8 +272,9 @@ function setHudMessage(text, ms = 900) {
 }
 
 function resetRun() {
-  jumpPressed = false;
+  for (const key of Object.keys(pressed)) pressed[key] = false;
   guest.exports.app_reset(0xC0FFEE);
+  guest.exports.app_set_world(currentWorld);
   setHudMessage('RUN RESET');
 }
 
@@ -164,10 +286,19 @@ window.addEventListener('keydown', (event) => {
   }
   if (key === 'a' || key === 'arrowleft') held.left = true;
   if (key === 'd' || key === 'arrowright') held.right = true;
-  if (key === 'w' || key === 'arrowup' || key === ' ') {
-    if (!held.jump) jumpPressed = true;
+  if (key === 'w' || key === ' ') {
+    if (!held.jump) pressed.jump = true;
     held.jump = true;
   }
+  if (key === 'arrowup') {
+    if (!held.up) pressed.up = true;
+    held.up = true;
+  }
+  if (key === 's' || key === 'arrowdown') {
+    if (!held.down) pressed.down = true;
+    held.down = true;
+  }
+  if (key === 'control') pressed.fire = true;
   if (key === 'r' && !event.repeat) resetRun();
   if (key === 'm' && !event.repeat) {
     muted = !muted;
@@ -175,17 +306,22 @@ window.addEventListener('keydown', (event) => {
     else if (audioCtx) audioCtx.resume().catch(() => {});
     setHudMessage(muted ? 'SOUND OFF' : 'SOUND ON');
   }
+  if (['1', '2', '3', '4'].includes(key) && !event.repeat) {
+    setWorld(Number(key) - 1);
+  }
 });
 
 window.addEventListener('keyup', (event) => {
   const key = event.key.toLowerCase();
   if (key === 'a' || key === 'arrowleft') held.left = false;
   if (key === 'd' || key === 'arrowright') held.right = false;
-  if (key === 'w' || key === 'arrowup' || key === ' ') held.jump = false;
+  if (key === 'w' || key === ' ') held.jump = false;
+  if (key === 'arrowup') held.up = false;
+  if (key === 's' || key === 'arrowdown') held.down = false;
 });
 
 window.addEventListener('blur', () => {
-  held.left = held.right = held.jump = false;
+  held.left = held.right = held.jump = held.down = held.up = false;
 });
 
 window.addEventListener('pointerdown', () => {
@@ -209,14 +345,19 @@ function drawHud() {
   const score = exports.app_score();
   const lives = exports.app_lives();
   const complete = exports.app_complete() !== 0;
+  const packed = exports.app_charges() >>> 0;
+  const charges = [packed & 0xff, (packed >>> 8) & 0xff, (packed >>> 16) & 0xff, (packed >>> 24) & 0xff];
 
   ctx.save();
   ctx.textBaseline = 'top';
   ctx.fillStyle = 'rgba(8, 20, 14, 0.72)';
-  ctx.fillRect(14, 12, 468, 42);
+  ctx.fillRect(14, 12, 620, 64);
   ctx.fillStyle = '#eaf6ef';
   ctx.font = 'bold 22px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText(`SPORES ${score}    LIVES ${lives}    EARTH 1`, 28, 22);
+  ctx.fillText(`SPORES ${score}    LIVES ${lives}    ${WORLDS[currentWorld].name} 1`, 28, 20);
+  ctx.fillStyle = '#b8d8c6';
+  ctx.font = '15px ui-monospace, Menlo, monospace';
+  ctx.fillText(`E${charges[0]}  W${charges[1]}  A${charges[2]}  F${charges[3]}    ↓ pound  ↑ rain  Ctrl fire`, 28, 48);
 
   ctx.fillStyle = 'rgba(255, 212, 90, 0.92)';
   ctx.font = 'bold 14px ui-monospace, Menlo, monospace';
@@ -230,15 +371,15 @@ function drawHud() {
   ctx.font = '14px ui-monospace, Menlo, monospace';
   ctx.fillText(`fps ${fps.toFixed(0).padStart(3, ' ')}   tick ${exports.app_ticks()}`, 28, H - 68);
   ctx.fillText(`state ${hex(exports.app_state_hash())}   fb ${hex(frameHash)}`, 28, H - 48);
-  ctx.fillText(`sprites ${exports.app_sprite_count()}   step 60 Hz`, 28, H - 28);
+  ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   step 60 Hz`, 28, H - 28);
 
   if (hudMessage && performance.now() < hudMessageUntil) {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(8, 20, 14, 0.82)';
-    ctx.fillRect(W / 2 - 150, 78, 300, 40);
+    ctx.fillRect(W / 2 - 170, 88, 340, 40);
     ctx.fillStyle = '#ffd45a';
     ctx.font = 'bold 20px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText(hudMessage, W / 2, 88);
+    ctx.fillText(hudMessage, W / 2, 98);
     ctx.textAlign = 'left';
   }
 
@@ -251,7 +392,7 @@ function drawHud() {
     ctx.fillText('BALANCE RESTORED', W / 2, H / 2 - 70);
     ctx.fillStyle = '#eaf6ef';
     ctx.font = '22px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText('Earth Level 1 · press R to run it again', W / 2, H / 2 + 4);
+    ctx.fillText(`${WORLDS[currentWorld].name} Level 1 · press R to run it again`, W / 2, H / 2 + 4);
     ctx.textAlign = 'left';
   }
   ctx.restore();
@@ -262,7 +403,11 @@ function hex(value) {
 }
 
 function frame(now) {
-  if (!running) return;
+  requestAnimationFrame(frame);
+  if (!running || worldLoading) {
+    last = now;
+    return;
+  }
   accumulator += Math.min(now - last, 200);
   last = now;
 
@@ -271,8 +416,11 @@ function frame(now) {
       (held.left ? 1 : 0) |
       (held.right ? 2 : 0) |
       (held.jump ? 4 : 0) |
-      (jumpPressed ? 8 : 0);
-    jumpPressed = false;
+      (pressed.jump ? 8 : 0) |
+      (pressed.down ? 16 : 0) |
+      (pressed.up ? 32 : 0) |
+      (pressed.fire ? 64 : 0);
+    for (const key of Object.keys(pressed)) pressed[key] = false;
     const sounds = guest.exports.app_tick(mask) >>> 0;
     if (sounds) playSounds(sounds);
     accumulator -= STEP_MS;
@@ -290,7 +438,6 @@ function frame(now) {
     frameHash = guest.exports.app_fb_hash() >>> 0;
   }
   drawHud();
-  requestAnimationFrame(frame);
 }
 
 // ---------------------------------------------------------------------------
@@ -308,10 +455,12 @@ async function boot() {
     if (!guest.exports.app_init(0xC0FFEE)) throw new Error('app_init failed');
     image = ctx.createImageData(W, H);
 
-    for (const spec of SPRITES) {
+    for (const spec of worldSprites(0)) {
       await loadSprite(guest.exports, spec);
     }
-
+    guest.exports.app_set_world(0);
+    currentWorld = 0;
+    worldLoading = false;
     loadingEl.hidden = true;
     hintEl.hidden = false;
     running = true;
@@ -321,6 +470,7 @@ async function boot() {
       canvas,
       ctx,
       bootMs: performance.now() - bootStarted,
+      setWorld,
       audio: () => ({ state: audioCtx ? audioCtx.state : 'none', muted, events: soundEvents }),
     };
     console.log('spike booted', Object.keys(guest.exports));
@@ -332,7 +482,7 @@ async function boot() {
     console.error(error);
     loadingEl.hidden = true;
     errorEl.hidden = false;
-    errorEl.textContent = `Spike failed to boot:\n\n${error}\n\nIf you opened index.html directly, serve the project root instead.`;
+    errorEl.textContent = `Spike failed to boot:\n\n${error}\n\nServe the project root with tools/serve_rust.py.`;
   }
 }
 

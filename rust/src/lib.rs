@@ -1364,8 +1364,12 @@ fn draw_hud(g: &Game) {
     );
     draw_text(&header, 28, 18, 1, rgba(234, 246, 239, 255));
     let elements = format!(
-        "E{} W{} A{} F{}   DOWN POUND   UP RAIN   CTRL FIRE",
-        g.charges[0], g.charges[1], g.charges[2], g.charges[3]
+        "E{} W{} A{} F{}   TIME {}",
+        g.charges[0],
+        g.charges[1],
+        g.charges[2],
+        g.charges[3],
+        format_time(g.ticks)
     );
     draw_text(&elements, 28, 44, 1, rgba(184, 216, 198, 255));
 
@@ -1389,9 +1393,11 @@ fn draw_hud(g: &Game) {
         );
         let sub = format!("{} {} LEVEL", world_name(g.world), g.stage);
         draw_text_centered(&sub, (H / 2 + 10) as i32, 1, rgba(234, 246, 239, 255));
+        let stats = format!("SPORES {}   TIME {}", g.score, format_time(g.ticks));
+        draw_text_centered(&stats, (H / 2 + 36) as i32, 1, rgba(184, 216, 198, 255));
         draw_text_centered(
             "ENTER NEXT WORLD    R REPLAY",
-            (H / 2 + 46) as i32,
+            (H / 2 + 64) as i32,
             1,
             rgba(184, 216, 198, 255),
         );
@@ -1421,6 +1427,11 @@ fn draw_text_centered(text: &str, y: i32, scale: i32, tint: u32) {
 
 fn text_width(text: &str, scale: i32) -> i32 {
     text.chars().count() as i32 * FONT_ADVANCE * scale
+}
+
+fn format_time(ticks: u32) -> String {
+    let seconds = ticks / 60;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 fn blit_glyph(sx: i32, sy: i32, dx: i32, dy: i32, scale: i32, tint: u32) {

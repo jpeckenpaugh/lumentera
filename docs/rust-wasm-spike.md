@@ -43,7 +43,8 @@ restore the level. Completion advances to the next world; after Fire, the next
 run moves to Tier 2 (more/faster enemies). Three tiers loop back to Tier 1.
 
 Floating spore clusters are collectible pickups; mushrooms release additional
-spores when restored.
+spores when restored. The HUD shows a level timer, and completion reports score
+and time.
 
 ## Verify
 
@@ -104,7 +105,7 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 
 | Metric | Value |
 |---|---|
-| `guest.wasm` | **50.7 KiB** |
+| `guest.wasm` | **51.2 KiB** |
 | Per-world atlas | **~0.8–1.1 MiB** (18 sprites, one fetch/decode) |
 | All four atlases | **~3.96 MiB** total |
 | Boot to playable (headless Chromium) | **~170 ms** |

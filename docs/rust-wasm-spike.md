@@ -40,7 +40,8 @@ surface route is 3,600 px with two gaps and a longer platform chain.
 
 At the far right, the refinery sinks and the Tree of Life emerges when you
 restore the level. Completion advances to the next world; after Fire, the next
-run moves to Tier 2 (more/faster enemies). Three tiers loop back to Tier 1.
+run moves to Tier 2 (more/faster enemies). Finishing Fire Tier 3 shows a
+campaign-complete screen; Enter starts Earth Tier 1 again.
 
 Floating spore clusters are collectible pickups; mushrooms release additional
 spores when restored. The HUD shows a level timer, and completion reports score

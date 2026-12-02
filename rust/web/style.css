@@ -78,6 +78,18 @@ body {
   text-align: center;
 }
 
+#campaign {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 212, 90, 0.16), rgba(4, 10, 7, 0.9) 62%),
+    rgba(4, 10, 7, 0.86);
+  text-align: center;
+}
+
 .pause-card {
   padding: 26px 40px;
   border: 1px solid rgba(255, 212, 90, 0.28);

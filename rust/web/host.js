@@ -23,6 +23,7 @@ const errorEl = document.getElementById('error');
 const hintEl = document.getElementById('hint');
 const titleEl = document.getElementById('title');
 const pauseEl = document.getElementById('pause');
+const campaignEl = document.getElementById('campaign');
 
 let guest = null;
 let image = null;
@@ -31,6 +32,7 @@ let running = false;
 let started = false;
 let worldLoading = true;
 let paused = false;
+let campaignComplete = false;
 let currentWorld = 0;
 let currentStage = 1;
 let last = 0;
@@ -305,6 +307,11 @@ function startReplay() {
 
 async function nextWorld() {
   if (!guest || worldLoading) return;
+  if (currentWorld === WORLDS.length - 1 && currentStage === 3) {
+    campaignComplete = true;
+    campaignEl.hidden = false;
+    return;
+  }
   let nextWorld = currentWorld;
   let nextStage = currentStage;
   if (currentWorld < WORLDS.length - 1) {
@@ -328,6 +335,19 @@ async function nextWorld() {
   setHudMessage(`${WORLDS[nextWorld].name} ${nextStage} READY`, 900);
 }
 
+async function startCampaignAgain() {
+  if (!guest || worldLoading) return;
+  campaignComplete = false;
+  campaignEl.hidden = true;
+  currentStage = 1;
+  guest.exports.app_reset(0xC0FFEE);
+  await setWorld(0);
+  guest.exports.app_set_stage(1);
+  last = performance.now();
+  accumulator = 0;
+  setHudMessage('EARTH 1 READY', 900);
+}
+
 async function startGame(index) {
   if (!guest || worldLoading || started) return;
   ensureAudio();
@@ -336,7 +356,9 @@ async function startGame(index) {
   }
   started = true;
   paused = false;
+  campaignComplete = false;
   pauseEl.hidden = true;
+  campaignEl.hidden = true;
   titleEl.hidden = true;
   hintEl.hidden = false;
   currentStage = 1;
@@ -353,6 +375,7 @@ for (const button of titleEl.querySelectorAll('button[data-world]')) {
   });
 }
 titleEl.addEventListener('click', () => startGame(currentWorld));
+campaignEl.addEventListener('click', () => startCampaignAgain());
 
 window.addEventListener('keydown', (event) => {
   ensureAudio();
@@ -364,6 +387,13 @@ window.addEventListener('keydown', (event) => {
     } else if (['1', '2', '3', '4'].includes(key)) {
       event.preventDefault();
       startGame(Number(key) - 1);
+    }
+    return;
+  }
+  if (campaignComplete) {
+    if (key === 'enter' || key === ' ') {
+      event.preventDefault();
+      startCampaignAgain();
     }
     return;
   }

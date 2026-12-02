@@ -100,6 +100,7 @@ def specs(world: str) -> list[tuple[int, Path, int, int, str]]:
         (15, nature_path(world, "bush_01.png"), 145, 118, "cover"),
         (16, nature_path(world, "grass_tuft_01.png"), 102, 48, "cover"),
         (18, env_path(world, "oil_refinery_goal.png"), 270, 360, "cover"),
+        (19, ASSETS / "effects" / "tornado_whirlwind.png", 120, 120, "stretch"),
     ]
 
 

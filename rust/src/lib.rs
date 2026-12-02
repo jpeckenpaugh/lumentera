@@ -29,6 +29,9 @@ const GLIDE_GRAVITY: f32 = 0.18;
 const GLIDE_MAX_FALL: f32 = 4.2;
 const GLIDE_MIN_FALL: f32 = 1.0;
 const POUND_SPEED: f32 = 22.0;
+const RAIN_CLOUD_RISE_FRAMES: f32 = 44.0;
+const RAIN_CLOUD_WIDTH: f32 = 224.0;
+const RAIN_AREA_WIDTH: f32 = 168.0;
 const ABILITY_COOLDOWN: i32 = 300;
 const MAX_CHARGES: u8 = 3;
 const ENEMY_W: f32 = 34.0;
@@ -57,6 +60,7 @@ const S_BUSH: usize = 15;
 const S_TUFT: usize = 16;
 const S_FONT: usize = 17;
 const S_REFINERY: usize = 18;
+const S_TORNADO: usize = 19;
 const FONT_COLS: i32 = 12;
 const FONT_CELL_W: i32 = 24;
 const FONT_CELL_H: i32 = 32;
@@ -126,8 +130,6 @@ const GROUND: u32 = rgba(70, 190, 92, 255);
 const PLATFORM: u32 = rgba(180, 88, 56, 255);
 const PIT: u32 = rgba(28, 20, 16, 255);
 const RAIN_DROP: u32 = rgba(96, 170, 255, 255);
-const CLOUD_DARK: u32 = rgba(120, 132, 148, 255);
-const CLOUD_LIGHT: u32 = rgba(210, 220, 232, 255);
 const FIRE_HOT: u32 = rgba(255, 220, 90, 255);
 const FIRE_CORE: u32 = rgba(236, 92, 38, 255);
 
@@ -199,7 +201,7 @@ struct Enemy {
     y: f32,
     vx: f32,
     alive: bool,
-    squash: i32,
+    defeat_timer: i32,
     stun: i32,
     min_x: f32,
     max_x: f32,
@@ -213,7 +215,7 @@ impl Enemy {
             y: GROUND_Y - ENEMY_H,
             vx,
             alive: true,
-            squash: 0,
+            defeat_timer: 0,
             stun: 0,
             min_x,
             max_x,
@@ -263,9 +265,52 @@ struct Particle {
 }
 
 struct RainCloud {
+    start_x: f32,
+    start_y: f32,
+    target_x: f32,
+    target_y: f32,
+    rain_bottom: f32,
+    timer: i32,
+    duration: i32,
+    level: i32,
+}
+
+struct AirGust {
     x: f32,
     y: f32,
     timer: i32,
+    duration: i32,
+}
+
+struct FirePop {
+    x: f32,
+    y: f32,
+    timer: i32,
+    duration: i32,
+}
+
+impl RainCloud {
+    fn progress(&self) -> f32 {
+        1.0 - self.timer as f32 / self.duration as f32
+    }
+
+    fn rise(&self) -> f32 {
+        (self.progress() * self.duration as f32 / RAIN_CLOUD_RISE_FRAMES).min(1.0)
+    }
+
+    fn current_pos(&self) -> (f32, f32) {
+        let eased = 1.0 - (1.0 - self.rise()).powi(3);
+        (
+            self.start_x + (self.target_x - self.start_x) * eased,
+            self.start_y + (self.target_y - self.start_y) * eased,
+        )
+    }
+
+    fn scale(&self) -> f32 {
+        let eased = 1.0 - (1.0 - self.rise()).powi(3);
+        let level_scale = 0.78 + (self.level - 1) as f32 * 0.22;
+        (0.125 + 0.875 * eased) * level_scale
+    }
 }
 
 struct Spore {
@@ -283,6 +328,8 @@ struct Game {
     mushrooms: Vec<Mushroom>,
     fireballs: Vec<Fireball>,
     rain: Vec<RainCloud>,
+    air_gusts: Vec<AirGust>,
+    fire_pops: Vec<FirePop>,
     particles: Vec<Particle>,
     spores: Vec<Spore>,
     score: u32,
@@ -312,6 +359,8 @@ impl Game {
             mushrooms: make_mushrooms(),
             fireballs: Vec::new(),
             rain: Vec::new(),
+            air_gusts: Vec::new(),
+            fire_pops: Vec::new(),
             particles: Vec::new(),
             spores: make_spores(),
             score: 0,
@@ -427,6 +476,12 @@ impl Game {
             self.player.can_glide = true;
             self.player.pounding = false;
             self.sounds |= SND_JUMP;
+            self.air_gusts.push(AirGust {
+                x: self.player.x + PLAYER_W * 0.5,
+                y: self.player.y + PLAYER_H,
+                timer: 56,
+                duration: 56,
+            });
         }
 
         if down_pressed && !self.player.on_ground && !self.player.pounding && self.use_charge(0) {
@@ -438,18 +493,24 @@ impl Game {
         }
 
         if up_pressed && self.use_charge(1) {
+            let center_x = self.player.x + PLAYER_W * 0.5;
             self.rain.push(RainCloud {
-                x: self.player.x + PLAYER_W * 0.5,
-                y: self.player.y - 120.0,
+                start_x: center_x - self.player.facing as f32 * 26.0,
+                start_y: self.player.y + PLAYER_H * 0.5 - 8.0,
+                target_x: center_x,
+                target_y: self.player.y - 208.0,
+                rain_bottom: GROUND_Y,
                 timer: 180,
+                duration: 180,
+                level: 1,
             });
             self.sounds |= SND_RAIN;
         }
 
         if fire_pressed && self.use_charge(3) {
             self.fireballs.push(Fireball {
-                x: self.player.x + PLAYER_W * 0.5,
-                y: self.player.y + PLAYER_H * 0.4,
+                x: self.player.x + PLAYER_W * 0.5 + self.player.facing as f32 * 24.0,
+                y: self.player.y + PLAYER_H + 10.0 - 80.0,
                 vx: 9.0 * self.player.facing as f32,
                 timer: 120,
             });
@@ -540,13 +601,13 @@ impl Game {
         let mut lost_life = false;
         let mut bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
         for enemy in self.enemies.iter_mut() {
-            if !enemy.alive {
+            if !enemy.alive || enemy.defeat_timer > 0 {
                 continue;
             }
             if player_rect.intersects(&enemy.rect()) {
                 if self.player.vy > 0.0 && prev_bottom <= enemy.y + 10.0 {
-                    enemy.alive = false;
-                    enemy.squash = 24;
+                    enemy.defeat_timer = 28;
+                    enemy.stun = 0;
                     self.player.vy = JUMP_SPEED * 0.55;
                     self.sounds |= SND_ENEMY;
                     bursts.push((
@@ -599,17 +660,35 @@ impl Game {
             }
             fireball.x += fireball.vx;
             fireball.timer -= 1;
-            let rect = Rect::new(fireball.x - 9.0, fireball.y - 9.0, 18.0, 18.0);
+            let rect = Rect::new(fireball.x - 17.0, fireball.y - 17.0, 34.0, 34.0);
             for enemy in self.enemies.iter_mut() {
-                if enemy.alive && rect.intersects(&enemy.rect()) {
-                    enemy.alive = false;
-                    enemy.squash = 24;
+                let enemy_hit = Rect::new(
+                    enemy.x - 10.0,
+                    enemy.y - 26.0,
+                    ENEMY_W + 20.0,
+                    ENEMY_H + 34.0,
+                );
+                if enemy.alive && enemy.defeat_timer == 0 && rect.intersects(&enemy_hit) {
+                    enemy.defeat_timer = 28;
+                    enemy.stun = 0;
                     fireball.timer = 0;
                     self.sounds |= SND_ENEMY;
+                    self.fire_pops.push(FirePop {
+                        x: enemy.x + ENEMY_W * 0.5,
+                        y: enemy.y + ENEMY_H * 0.5,
+                        timer: 18,
+                        duration: 18,
+                    });
                 }
             }
             if fireball.x < -40.0 || fireball.x > LEVEL_W + 40.0 {
                 fireball.timer = 0;
+                self.fire_pops.push(FirePop {
+                    x: fireball.x,
+                    y: fireball.y,
+                    timer: 18,
+                    duration: 18,
+                });
             }
         }
         self.fireballs.retain(|f| f.timer > 0);
@@ -619,10 +698,12 @@ impl Game {
                 cloud.timer -= 1;
             }
             if cloud.timer % 20 == 0 {
+                let (cloud_x, _) = cloud.current_pos();
+                let radius = 96.0 * cloud.scale();
                 for mushroom in self.mushrooms.iter_mut() {
                     if mushroom.state == 1
                         && !mushroom.released
-                        && (mushroom.x - cloud.x).abs() < 96.0
+                        && (mushroom.x - cloud_x).abs() < radius
                     {
                         mushroom.released = true;
                         mushroom.timer = 34;
@@ -633,6 +714,17 @@ impl Game {
             }
         }
         self.rain.retain(|c| c.timer > 0);
+
+        for gust in self.air_gusts.iter_mut() {
+            gust.timer -= 1;
+            gust.y += 1.15;
+        }
+        self.air_gusts.retain(|g| g.timer > 0);
+
+        for pop in self.fire_pops.iter_mut() {
+            pop.timer -= 1;
+        }
+        self.fire_pops.retain(|p| p.timer > 0);
         }
 
         if self.area == 1 {
@@ -640,13 +732,13 @@ impl Game {
             let mut bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
             let mut lost_life = false;
             for enemy in self.under_enemies.iter_mut() {
-                if !enemy.alive {
+                if !enemy.alive || enemy.defeat_timer > 0 {
                     continue;
                 }
                 if player_rect.intersects(&enemy.rect()) {
                     if self.player.vy > 0.0 && prev_bottom <= enemy.y + 10.0 {
-                        enemy.alive = false;
-                        enemy.squash = 24;
+                        enemy.defeat_timer = 28;
+                        enemy.stun = 0;
                         self.player.vy = JUMP_SPEED * 0.55;
                         self.sounds |= SND_ENEMY;
                         bursts.push((
@@ -830,6 +922,8 @@ impl Game {
         self.player.can_glide = false;
         self.fireballs.clear();
         self.rain.clear();
+        self.air_gusts.clear();
+        self.fire_pops.clear();
         if self.transition_target == 1 {
             self.area = 1;
             self.player.x = UNDER_SPAWN_X;
@@ -878,6 +972,8 @@ impl Game {
         self.camera = 0.0;
         self.fireballs.clear();
         self.rain.clear();
+        self.air_gusts.clear();
+        self.fire_pops.clear();
     }
 
     fn full_reset(&mut self) {
@@ -927,14 +1023,14 @@ impl Game {
             mix(enemy.x.to_bits());
             mix(enemy.y.to_bits());
             mix(enemy.alive as u32);
-            mix(enemy.squash as u32);
+            mix(enemy.defeat_timer as u32);
             mix(enemy.stun as u32);
         }
         for enemy in self.under_enemies.iter() {
             mix(enemy.x.to_bits());
             mix(enemy.y.to_bits());
             mix(enemy.alive as u32);
-            mix(enemy.squash as u32);
+            mix(enemy.defeat_timer as u32);
             mix(enemy.stun as u32);
         }
         for mushroom in self.mushrooms.iter() {
@@ -949,8 +1045,17 @@ impl Game {
             mix(fireball.timer as u32);
         }
         for cloud in self.rain.iter() {
-            mix(cloud.x.to_bits());
+            mix(cloud.start_x.to_bits());
+            mix(cloud.start_y.to_bits());
             mix(cloud.timer as u32);
+        }
+        for gust in self.air_gusts.iter() {
+            mix(gust.x.to_bits());
+            mix(gust.timer as u32);
+        }
+        for pop in self.fire_pops.iter() {
+            mix(pop.x.to_bits());
+            mix(pop.timer as u32);
         }
         for spore in self.spores.iter() {
             mix(spore.x.to_bits());
@@ -1019,10 +1124,14 @@ fn make_spores() -> Vec<Spore> {
 
 fn advance_enemies(enemies: &mut [Enemy]) {
     for enemy in enemies.iter_mut() {
-        if !enemy.alive {
-            if enemy.squash > 0 {
-                enemy.squash -= 1;
+        if enemy.defeat_timer > 0 {
+            enemy.defeat_timer -= 1;
+            if enemy.defeat_timer == 0 {
+                enemy.alive = false;
             }
+            continue;
+        }
+        if !enemy.alive {
             continue;
         }
         if enemy.stun > 0 {
@@ -1227,6 +1336,45 @@ pub extern "C" fn app_player_y() -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn app_fireball_count() -> i32 {
+    unsafe { GAME.as_ref().map(|g| g.fireballs.len() as i32).unwrap_or(0) }
+}
+
+#[no_mangle]
+pub extern "C" fn app_fireball_x() -> i32 {
+    unsafe {
+        GAME.as_ref()
+            .and_then(|g| g.fireballs.first())
+            .map(|f| f.x as i32)
+            .unwrap_or(-1)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn app_fireball_y() -> i32 {
+    unsafe {
+        GAME.as_ref()
+            .and_then(|g| g.fireballs.first())
+            .map(|f| f.y as i32)
+            .unwrap_or(-1)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn app_set_player_pos(x: i32, y: i32) {
+    unsafe {
+        if let Some(g) = GAME.as_mut() {
+            g.player.x = x as f32;
+            g.player.y = y as f32;
+            g.player.vx = 0.0;
+            g.player.vy = 0.0;
+            g.player.on_ground = false;
+            g.player.pounding = false;
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn app_sprite_staging_ptr() -> *mut u8 {
     unsafe { STAGING.as_mut_ptr() }
 }
@@ -1286,11 +1434,13 @@ fn render(g: &mut Game) {
         draw_mushrooms(g, camera);
         draw_spores(g, camera);
         draw_enemies(g, camera);
-        draw_rain(g, camera);
-        draw_fireballs(g, camera);
-        draw_particles(g, camera);
         draw_player(g, camera);
         draw_foreground(camera);
+        draw_rain(g, camera);
+        draw_air_gusts(g, camera);
+        draw_fireballs(g, camera);
+        draw_fire_pops(g, camera);
+        draw_particles(g, camera);
     } else {
         draw_underground(g);
     }
@@ -1633,13 +1783,24 @@ fn draw_mushrooms(g: &Game, camera: f32) {
                 false,
                 255,
             ),
-            1 => blit(
-                S_BABY,
-                (mushroom.x - camera) as i32,
-                (mushroom.y - 48.0) as i32,
-                false,
-                255,
-            ),
+            1 => {
+                let growth = (mushroom.timer as f32 / 48.0).min(1.0);
+                let eased = 1.0 - (1.0 - growth).powi(3);
+                let wobble = (growth * std::f32::consts::PI).sin() * 0.08;
+                let scale_x = 0.18 + 0.82 * eased + wobble;
+                let scale_y = 0.12 + 0.88 * eased;
+                let dw = (54.0 * scale_x).max(1.0);
+                let dh = (48.0 * scale_y).max(1.0);
+                blit_scaled(
+                    S_BABY,
+                    (mushroom.x - camera - dw * 0.5) as i32,
+                    (mushroom.y + 5.0 - dh) as i32,
+                    dw as i32,
+                    dh as i32,
+                    false,
+                    255,
+                );
+            }
             _ => {}
         }
     }
@@ -1675,25 +1836,124 @@ fn draw_enemy_slice(enemies: &[Enemy], camera: f32) {
             1 => S_ENEMY1,
             _ => S_ENEMY2,
         };
-        let x = (enemy.x + ENEMY_W * 0.5 - 36.0 - camera) as i32;
-        let y = (enemy.y + ENEMY_H * 0.5 - 36.0) as i32;
+        let center_x = enemy.x + ENEMY_W * 0.5 - camera;
+        let bottom = enemy.y + ENEMY_H + 8.0;
         let alpha = if enemy.stun > 0 { 150 } else { 255 };
-        blit(slot, x, y, enemy.vx < 0.0, alpha);
+        if enemy.defeat_timer > 0 {
+            let progress = 1.0 - enemy.defeat_timer as f32 / 28.0;
+            let squash = (enemy.defeat_timer as f32 / 28.0).max(0.55);
+            let dw = 72.0 * (1.1 - progress * 0.1);
+            let dh = 72.0 * squash;
+            blit_scaled(
+                slot,
+                (center_x - dw * 0.5) as i32,
+                (bottom - dh) as i32,
+                dw as i32,
+                dh as i32,
+                enemy.vx < 0.0,
+                alpha,
+            );
+            ring(
+                center_x as i32,
+                bottom as i32,
+                (8.0 + progress * 18.0) as i32,
+                2,
+                rgba(255, 220, 90, 255),
+                ((1.0 - progress) * 220.0) as u32,
+            );
+        } else {
+            blit(
+                slot,
+                (center_x - 36.0) as i32,
+                (enemy.y + ENEMY_H * 0.5 - 36.0) as i32,
+                enemy.vx < 0.0,
+                alpha,
+            );
+        }
+        if enemy.stun > 0 {
+            for i in 0..3 {
+                let angle = 0.6 * i as f32 + (enemy.stun as f32 * 0.02);
+                fill_circle(
+                    (center_x + angle.cos() * 20.0) as i32,
+                    (enemy.y - 4.0 + angle.sin() * 5.0) as i32,
+                    4,
+                    rgba(255, 230, 86, 255),
+                    255,
+                );
+            }
+        }
     }
 }
 
 fn draw_rain(g: &Game, camera: f32) {
     for cloud in g.rain.iter() {
-        let x = (cloud.x - camera) as i32;
-        let y = cloud.y as i32;
-        fill_rect(x - 70, y + 20, 140, 26, CLOUD_DARK);
-        fill_rect(x - 86, y + 30, 172, 18, CLOUD_DARK);
-        fill_rect(x - 58, y + 12, 116, 18, CLOUD_LIGHT);
-        for i in 0..12 {
-            let drop_x = x - 80 + ((i * 37 + (g.ticks as i32 / 3)) % 160);
-            let drop_y = y + 44 + ((i * 19 + (g.ticks as i32 / 2)) % 80);
-            fill_rect(drop_x, drop_y, 2, 10, RAIN_DROP);
+        let (cx, cy) = cloud.current_pos();
+        let scale = cloud.scale();
+        let fade = (cloud.timer as f32 / 34.0)
+            .min(1.0)
+            .min(cloud.progress() * cloud.duration as f32 / 18.0)
+            .max(0.0);
+        let width = (RAIN_CLOUD_WIDTH * scale) as i32;
+        let height = (width as f32 * 0.5) as i32;
+        blit_scaled_center(
+            S_CLOUD,
+            (cx - camera) as i32,
+            cy as i32,
+            width,
+            height,
+            (230.0 * fade) as u32,
+        );
+
+        let rain_alpha = (220.0 * fade * scale) as u32;
+        if rain_alpha == 0 {
+            continue;
         }
+        let rain_top = cy + 30.0 * scale;
+        let rain_bottom = cloud.rain_bottom;
+        if rain_bottom <= rain_top {
+            continue;
+        }
+        let rain_width = RAIN_AREA_WIDTH * scale;
+        let drop_count = 12 + cloud.level * 4;
+        for i in 0..drop_count {
+            let column = (i as f32 + 0.5) / drop_count as f32;
+            let base_x = cx - rain_width * 0.5 + rain_width * column;
+            let span = (rain_bottom - rain_top).max(1.0);
+            let phase = ((cloud.duration - cloud.timer) as f32
+                * (3.4 + (i % 4) as f32 * 0.33)
+                + i as f32 * 31.0)
+                % span;
+            let drop_y = rain_top + phase;
+            let sway = (((cloud.duration - cloud.timer) as f32 + i as f32 * 13.0) * 0.12).sin()
+                * (3.0 + cloud.level as f32);
+            let size = 3 + cloud.level + (i % 3) as i32;
+            fill_rect_alpha(
+                (base_x + sway - camera) as i32,
+                drop_y as i32,
+                2 + size / 2,
+                6 + size,
+                RAIN_DROP,
+                rain_alpha,
+            );
+        }
+    }
+}
+
+fn draw_air_gusts(g: &Game, camera: f32) {
+    for gust in g.air_gusts.iter() {
+        let progress = 1.0 - gust.timer as f32 / gust.duration as f32;
+        let growth = 0.5 + progress * 0.5;
+        let fade = (1.0 - progress).max(0.0);
+        let height = (78.0 * 2.48 * growth) as i32;
+        let sway = (g.ticks as f32 * 0.12 + progress * 4.0).sin() * 10.0;
+        blit_scaled_center(
+            S_TORNADO,
+            (gust.x + sway - camera) as i32,
+            (gust.y - 92.0) as i32,
+            height,
+            height,
+            (255.0 * fade * 0.9) as u32,
+        );
     }
 }
 
@@ -1701,8 +1961,33 @@ fn draw_fireballs(g: &Game, camera: f32) {
     for fireball in g.fireballs.iter() {
         let x = (fireball.x - camera) as i32;
         let y = fireball.y as i32;
-        fill_rect(x - 10, y - 10, 20, 20, FIRE_CORE);
-        fill_rect(x - 5, y - 5, 10, 10, FIRE_HOT);
+        let pulse = 1.0 + (g.ticks as f32 * 0.16).sin() * 0.08;
+        let radius = 9.0 * pulse;
+        fill_circle(x, y, 22, FIRE_CORE, 60);
+        fill_circle(x, y, radius as i32, FIRE_CORE, 190);
+        fill_circle(x - 2, y - 2, (radius * 0.58) as i32, FIRE_HOT, 160);
+        for i in 0..2 {
+            let angle = g.ticks as f32 * 0.12 + i as f32 * std::f32::consts::PI;
+            fill_circle(
+                (x as f32 - angle.cos() * (radius + 7.0)) as i32,
+                (y as f32 - angle.sin() * radius * 0.5) as i32,
+                3,
+                FIRE_CORE,
+                110,
+            );
+        }
+    }
+}
+
+fn draw_fire_pops(g: &Game, camera: f32) {
+    for pop in g.fire_pops.iter() {
+        let progress = 1.0 - pop.timer as f32 / pop.duration as f32;
+        let alpha = (210.0 * pop.timer as f32 / pop.duration as f32) as u32;
+        let x = (pop.x - camera) as i32;
+        let y = pop.y as i32;
+        let radius = (7.0 + progress * 26.0) as i32;
+        ring(x, y, radius, 4, FIRE_CORE, alpha);
+        fill_circle(x, y, (radius as f32 * 0.38).max(2.0) as i32, FIRE_HOT, alpha * 65 / 100);
     }
 }
 
@@ -1833,6 +2118,94 @@ fn fill_rect_alpha(x: i32, y: i32, w: i32, h: i32, color: u32, alpha: u32) {
 
 fn blit(slot: usize, x: i32, y: i32, flip: bool, alpha: u32) {
     blit_clip(slot, x, y, flip, alpha, 0, 0, W as i32, H as i32);
+}
+
+fn blit_scaled(slot: usize, x: i32, y: i32, dw: i32, dh: i32, flip: bool, alpha: u32) {
+    if dw <= 0 || dh <= 0 {
+        return;
+    }
+    unsafe {
+        let Some(sprite) = SPRITES.get(slot).and_then(|s| s.as_ref()) else {
+            return;
+        };
+        let sw = sprite.w as i32;
+        let sh = sprite.h as i32;
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + dw).min(W as i32);
+        let y1 = (y + dh).min(H as i32);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let global_alpha = alpha.min(255);
+        for row in y0..y1 {
+            let sy = (((row - y) as i64 * sh as i64) / dh as i64).clamp(0, sh as i64 - 1) as usize;
+            let dst_base = row as usize * W;
+            for col in x0..x1 {
+                let mut sx = (((col - x) as i64 * sw as i64) / dw as i64)
+                    .clamp(0, sw as i64 - 1) as usize;
+                if flip {
+                    sx = sw as usize - 1 - sx;
+                }
+                let src = sprite.px[sy * sprite.w + sx];
+                let src_a = ((src >> 24) & 0xff) * global_alpha / 255;
+                if src_a == 0 {
+                    continue;
+                }
+                let index = dst_base + col as usize;
+                if src_a == 255 {
+                    FB[index] = src;
+                } else {
+                    FB[index] = blend(FB[index], src, src_a);
+                }
+            }
+        }
+    }
+}
+
+fn blit_scaled_center(slot: usize, cx: i32, cy: i32, dw: i32, dh: i32, alpha: u32) {
+    blit_scaled(slot, cx - dw / 2, cy - dh / 2, dw, dh, false, alpha);
+}
+
+fn fill_circle(cx: i32, cy: i32, radius: i32, color: u32, alpha: u32) {
+    if radius <= 0 || alpha == 0 {
+        return;
+    }
+    let r2 = radius * radius;
+    unsafe {
+        for y in (cy - radius).max(0)..=(cy + radius).min(H as i32 - 1) {
+            let dy = y - cy;
+            for x in (cx - radius).max(0)..=(cx + radius).min(W as i32 - 1) {
+                let dx = x - cx;
+                if dx * dx + dy * dy <= r2 {
+                    let index = y as usize * W + x as usize;
+                    FB[index] = blend(FB[index], color, alpha.min(255));
+                }
+            }
+        }
+    }
+}
+
+fn ring(cx: i32, cy: i32, radius: i32, thickness: i32, color: u32, alpha: u32) {
+    if radius <= 0 || thickness <= 0 || alpha == 0 {
+        return;
+    }
+    let inner = (radius - thickness).max(0);
+    let r2 = radius * radius;
+    let i2 = inner * inner;
+    unsafe {
+        for y in (cy - radius).max(0)..=(cy + radius).min(H as i32 - 1) {
+            let dy = y - cy;
+            for x in (cx - radius).max(0)..=(cx + radius).min(W as i32 - 1) {
+                let dx = x - cx;
+                let dist = dx * dx + dy * dy;
+                if dist <= r2 && dist >= i2 {
+                    let index = y as usize * W + x as usize;
+                    FB[index] = blend(FB[index], color, alpha.min(255));
+                }
+            }
+        }
+    }
 }
 
 fn blit_clip(

@@ -47,6 +47,15 @@ Floating spore clusters are collectible pickups; mushrooms release additional
 spores when restored. The HUD shows a level timer, and completion reports score
 and time.
 
+Effects and animation:
+- Rain cloud rises out of the player, expands, and drops a deterministic rain
+  field that can bonus-grow mushrooms.
+- Air double jump emits a rising whirlwind.
+- Fireballs have glow/ember rendering, pierce padding against enemy hitboxes, and
+  spawn expanding fire pops on impact.
+- Restored mushrooms ease from a sprout to full size with a wobble.
+- Defeated enemies squash/shrink with a gold ring instead of vanishing instantly.
+
 ## Verify
 
 ```bash
@@ -106,8 +115,8 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 
 | Metric | Value |
 |---|---|
-| `guest.wasm` | **51.2 KiB** |
-| Per-world atlas | **~0.8–1.1 MiB** (18 sprites, one fetch/decode) |
+| `guest.wasm` | **57.4 KiB** |
+| Per-world atlas | **~0.8–1.1 MiB** (19 sprites, one fetch/decode) |
 | All four atlases | **~3.96 MiB** total |
 | Boot to playable (headless Chromium) | **~170 ms** |
 | Frame rate | **60 fps** |

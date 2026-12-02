@@ -91,6 +91,7 @@ def specs(world: str) -> list[tuple[int, Path, int, int, str]]:
         (6, ASSETS / "extractor_worker" / "3_walk.png", 72, 72, "stretch"),
         (7, ASSETS / "restoration" / "dead_mushroom.png", 58, 34, "stretch"),
         (8, ASSETS / "restoration" / "baby_mushroom.png", 54, 48, "stretch"),
+        (9, ASSETS / "restoration" / "spore_cluster.png", 22, 22, "stretch"),
         (10, nature_path(world, "tree_of_life.png"), 270, 360, "cover"),
         (11, env_path(world, grass), 550, 101, "cover-top"),
         (12, env_path(world, "hills/hill_01.png"), 512, 320, "cover"),

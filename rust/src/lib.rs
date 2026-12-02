@@ -47,6 +47,7 @@ const S_ENEMY1: usize = 5;
 const S_ENEMY2: usize = 6;
 const S_DEAD: usize = 7;
 const S_BABY: usize = 8;
+const S_SPORE: usize = 9;
 const S_GOAL: usize = 10;
 const S_GRASS: usize = 11;
 const S_HILL: usize = 12;
@@ -267,6 +268,14 @@ struct RainCloud {
     timer: i32,
 }
 
+struct Spore {
+    x: f32,
+    y: f32,
+    base_y: f32,
+    phase: f32,
+    collected: bool,
+}
+
 struct Game {
     player: Player,
     enemies: Vec<Enemy>,
@@ -275,6 +284,7 @@ struct Game {
     fireballs: Vec<Fireball>,
     rain: Vec<RainCloud>,
     particles: Vec<Particle>,
+    spores: Vec<Spore>,
     score: u32,
     lives: i32,
     ticks: u32,
@@ -303,6 +313,7 @@ impl Game {
             fireballs: Vec::new(),
             rain: Vec::new(),
             particles: Vec::new(),
+            spores: make_spores(),
             score: 0,
             lives: 5,
             ticks: 0,
@@ -564,6 +575,24 @@ impl Game {
 
         self.update_mushrooms(player_rect);
 
+        let mut spore_bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
+        for spore in self.spores.iter_mut() {
+            if spore.collected {
+                continue;
+            }
+            spore.y = spore.base_y + (self.ticks as f32 * 0.05 + spore.phase).sin() * 4.0;
+            let rect = Rect::new(spore.x - 11.0, spore.y - 11.0, 22.0, 22.0);
+            if player_rect.intersects(&rect) {
+                spore.collected = true;
+                self.score += 1;
+                self.sounds |= SND_SPORE;
+                spore_bursts.push((spore.x, spore.y, rgba(255, 242, 160, 255), 6));
+            }
+        }
+        for (x, y, color, count) in spore_bursts {
+            self.spawn_burst(x, y, color, count, 1.6);
+        }
+
         for fireball in self.fireballs.iter_mut() {
             if fireball.timer <= 0 {
                 continue;
@@ -757,6 +786,7 @@ impl Game {
     fn apply_stage(&mut self) {
         self.enemies = make_enemies(self.stage);
         self.under_enemies = make_under_enemies();
+        self.spores = make_spores();
     }
 
     fn spawn_burst(&mut self, x: f32, y: f32, color: u32, count: u32, speed: f32) {
@@ -922,6 +952,10 @@ impl Game {
             mix(cloud.x.to_bits());
             mix(cloud.timer as u32);
         }
+        for spore in self.spores.iter() {
+            mix(spore.x.to_bits());
+            mix(spore.collected as u32);
+        }
         for particle in self.particles.iter() {
             mix(particle.x.to_bits());
             mix(particle.y.to_bits());
@@ -968,6 +1002,19 @@ fn make_mushrooms() -> Vec<Mushroom> {
         Mushroom::new(2650.0),
         Mushroom::new(3180.0),
     ]
+}
+
+fn make_spores() -> Vec<Spore> {
+    [350.0, 980.0, 1450.0, 2050.0, 2820.0, 3150.0]
+        .into_iter()
+        .map(|x| Spore {
+            x,
+            y: GROUND_Y - 90.0,
+            base_y: GROUND_Y - 90.0,
+            phase: x * 0.013,
+            collected: false,
+        })
+        .collect()
 }
 
 fn advance_enemies(enemies: &mut [Enemy]) {
@@ -1237,6 +1284,7 @@ fn render(g: &mut Game) {
         draw_pipe(g, camera);
         draw_goal(g, camera);
         draw_mushrooms(g, camera);
+        draw_spores(g, camera);
         draw_enemies(g, camera);
         draw_rain(g, camera);
         draw_fireballs(g, camera);
@@ -1583,6 +1631,21 @@ fn draw_mushrooms(g: &Game, camera: f32) {
             ),
             _ => {}
         }
+    }
+}
+
+fn draw_spores(g: &Game, camera: f32) {
+    for spore in g.spores.iter() {
+        if spore.collected {
+            continue;
+        }
+        blit(
+            S_SPORE,
+            (spore.x - 11.0 - camera) as i32,
+            (spore.y - 11.0) as i32,
+            false,
+            255,
+        );
     }
 }
 

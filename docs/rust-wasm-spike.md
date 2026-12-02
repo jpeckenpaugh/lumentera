@@ -28,6 +28,7 @@ Controls:
 - `1`–`4` switch world/hero theme live
 - `R` restart, `M` mute
 - `Esc` pause
+- `G` record a deterministic input trajectory, `P` replay it
 - Touch buttons appear on coarse pointers / narrow screens
 - Gamepad: left stick / D-pad, A jump, B or D-pad down pound, Y or D-pad up rain, X fire
 
@@ -72,6 +73,8 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 - Title screen with direct world start, live theme swaps, pause overlay, and a
   dev telemetry strip (fps/hashes).
 - Keyboard, gamepad, and touch input normalization.
+- Trajectory recorder/replayer: `G` captures per-tick input masks, `P` resets and
+  replays them, then compares the end state hash (`REPLAY MATCH`).
 
 ## Measured on this machine
 
@@ -82,6 +85,7 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 | Boot to playable (headless Chromium) | **~170 ms** |
 | Frame rate | **60 fps** |
 | Determinism | identical state/frame hashes across two 1200-tick replays with abilities |
+| Record/replay | captured trajectory replayed to an identical end state hash |
 | World switch | re-decodes cached sprites, resets the tick accumulator, keeps game state |
 | Pipe transition | 30-tick fade, guest-owned area switch, deterministic |
 

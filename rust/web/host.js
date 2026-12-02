@@ -136,6 +136,14 @@ let hudMessage = '';
 let hudMessageUntil = 0;
 let soundEvents = 0;
 let bootStarted = performance.now();
+let recording = false;
+let recordedInputs = null;
+let recordedEndHash = 0;
+let replayInputs = null;
+let replayIndex = 0;
+let replayMessage = '';
+let replayMessageUntil = 0;
+let lastReplayResult = null;
 
 const held = { left: false, right: false, jump: false, down: false, up: false };
 const pressed = { jump: false, down: false, up: false, fire: false };
@@ -346,16 +354,57 @@ function setHudMessage(text, ms = 900) {
   hudMessageUntil = performance.now() + ms;
 }
 
+function setReplayMessage(text, ms = 1500) {
+  replayMessage = text;
+  replayMessageUntil = performance.now() + ms;
+}
+
 function resetRun() {
   for (const key of Object.keys(pressed)) pressed[key] = false;
+  recording = false;
+  replayInputs = null;
   guest.exports.app_reset(0xC0FFEE);
   guest.exports.app_set_world(currentWorld);
   setHudMessage('RUN RESET');
 }
 
+function startRecording() {
+  recording = true;
+  recordedInputs = [];
+  recordedEndHash = 0;
+  replayInputs = null;
+  for (const key of Object.keys(pressed)) pressed[key] = false;
+  guest.exports.app_reset(0xC0FFEE);
+  guest.exports.app_set_world(currentWorld);
+  setReplayMessage('RECORDING', 1200);
+}
+
+function stopRecording() {
+  if (!recording) return;
+  recording = false;
+  recordedEndHash = guest.exports.app_state_hash() >>> 0;
+  setReplayMessage(`RECORDED ${recordedInputs.length} TICKS`, 1600);
+}
+
+function startReplay() {
+  if (recording) stopRecording();
+  if (!recordedInputs || recordedInputs.length === 0) {
+    setReplayMessage('NOTHING RECORDED', 1200);
+    return;
+  }
+  replayInputs = recordedInputs;
+  replayIndex = 0;
+  for (const key of Object.keys(pressed)) pressed[key] = false;
+  guest.exports.app_reset(0xC0FFEE);
+  guest.exports.app_set_world(currentWorld);
+  setReplayMessage(`REPLAY ${recordedInputs.length} TICKS`, 1200);
+}
+
 async function nextWorld() {
   if (!guest || worldLoading) return;
   const next = (currentWorld + 1) % WORLDS.length;
+  recording = false;
+  replayInputs = null;
   guest.exports.app_reset(0xC0FFEE);
   await setWorld(next);
   guest.exports.app_set_world(next);
@@ -430,6 +479,11 @@ window.addEventListener('keydown', (event) => {
   }
   if (key === 'control') pressed.fire = true;
   if (key === 'r' && !event.repeat) resetRun();
+  if (key === 'g' && !event.repeat) {
+    if (recording) stopRecording();
+    else startRecording();
+  }
+  if (key === 'p' && !event.repeat) startReplay();
   if (key === 'enter' && !event.repeat && guest.exports.app_complete()) {
     event.preventDefault();
     nextWorld();
@@ -533,6 +587,20 @@ function drawHud() {
     ctx.fillText(hudMessage, W / 2, 98);
     ctx.textAlign = 'left';
   }
+
+  let status = null;
+  if (replayInputs) status = `REPLAY ${replayIndex}/${replayInputs.length}`;
+  else if (recording) status = `REC ${recordedInputs.length}`;
+  else if (performance.now() < replayMessageUntil) status = replayMessage;
+  if (status) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(8, 20, 14, 0.82)';
+    ctx.fillRect(W / 2 - 145, 134, 290, 34);
+    ctx.fillStyle = status.includes('MISMATCH') ? '#ff9b86' : '#ffd45a';
+    ctx.font = 'bold 16px ui-monospace, Menlo, monospace';
+    ctx.fillText(status, W / 2, 144);
+    ctx.textAlign = 'left';
+  }
   ctx.restore();
 }
 
@@ -555,14 +623,37 @@ function frame(now) {
   last = now;
 
   while (accumulator >= STEP_MS) {
-    const mask =
-      (held.left || padHeld.left ? 1 : 0) |
-      (held.right || padHeld.right ? 2 : 0) |
-      (held.jump || padHeld.jump ? 4 : 0) |
-      (pressed.jump ? 8 : 0) |
-      (pressed.down ? 16 : 0) |
-      (pressed.up ? 32 : 0) |
-      (pressed.fire ? 64 : 0);
+    if (replayInputs && replayIndex >= replayInputs.length) {
+      const actual = guest.exports.app_state_hash() >>> 0;
+      lastReplayResult = {
+        expected: recordedEndHash,
+        actual,
+        match: actual === recordedEndHash,
+        ticks: guest.exports.app_ticks(),
+      };
+      replayInputs = null;
+      setReplayMessage(
+        actual === recordedEndHash ? 'REPLAY MATCH' : 'REPLAY MISMATCH',
+        2600,
+      );
+      accumulator = 0;
+      break;
+    }
+    let mask;
+    if (replayInputs) {
+      mask = replayInputs[replayIndex];
+      replayIndex += 1;
+    } else {
+      mask =
+        (held.left || padHeld.left ? 1 : 0) |
+        (held.right || padHeld.right ? 2 : 0) |
+        (held.jump || padHeld.jump ? 4 : 0) |
+        (pressed.jump ? 8 : 0) |
+        (pressed.down ? 16 : 0) |
+        (pressed.up ? 32 : 0) |
+        (pressed.fire ? 64 : 0);
+      if (recording) recordedInputs.push(mask);
+    }
     for (const key of Object.keys(pressed)) pressed[key] = false;
     const sounds = guest.exports.app_tick(mask) >>> 0;
     if (sounds) playSounds(sounds);
@@ -617,6 +708,7 @@ async function boot() {
       bootMs: performance.now() - bootStarted,
       setWorld,
       startGame,
+      lastReplay: () => lastReplayResult,
       audio: () => ({ state: audioCtx ? audioCtx.state : 'none', muted, events: soundEvents }),
     };
     console.log('spike booted', Object.keys(guest.exports));

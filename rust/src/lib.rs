@@ -270,6 +270,7 @@ struct RainCloud {
 struct Game {
     player: Player,
     enemies: Vec<Enemy>,
+    under_enemies: Vec<Enemy>,
     mushrooms: Vec<Mushroom>,
     fireballs: Vec<Fireball>,
     rain: Vec<RainCloud>,
@@ -297,6 +298,7 @@ impl Game {
         Self {
             player: Player::new(),
             enemies: make_enemies(1),
+            under_enemies: make_under_enemies(),
             mushrooms: make_mushrooms(),
             fireballs: Vec::new(),
             rain: Vec::new(),
@@ -522,27 +524,7 @@ impl Game {
 
         let player_rect = self.player.rect();
         if self.area == 0 {
-        for enemy in self.enemies.iter_mut() {
-            if !enemy.alive {
-                if enemy.squash > 0 {
-                    enemy.squash -= 1;
-                }
-                continue;
-            }
-            if enemy.stun > 0 {
-                enemy.stun -= 1;
-                continue;
-            }
-            enemy.x += enemy.vx;
-            if enemy.x < enemy.min_x {
-                enemy.x = enemy.min_x;
-                enemy.vx = enemy.vx.abs();
-            } else if enemy.x > enemy.max_x {
-                enemy.x = enemy.max_x;
-                enemy.vx = -enemy.vx.abs();
-            }
-            enemy.anim = enemy.anim.wrapping_add(1);
-        }
+        advance_enemies(&mut self.enemies);
 
         let mut lost_life = false;
         let mut bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
@@ -622,6 +604,45 @@ impl Game {
             }
         }
         self.rain.retain(|c| c.timer > 0);
+        }
+
+        if self.area == 1 {
+            advance_enemies(&mut self.under_enemies);
+            let mut bursts: Vec<(f32, f32, u32, u32)> = Vec::new();
+            let mut lost_life = false;
+            for enemy in self.under_enemies.iter_mut() {
+                if !enemy.alive {
+                    continue;
+                }
+                if player_rect.intersects(&enemy.rect()) {
+                    if self.player.vy > 0.0 && prev_bottom <= enemy.y + 10.0 {
+                        enemy.alive = false;
+                        enemy.squash = 24;
+                        self.player.vy = JUMP_SPEED * 0.55;
+                        self.sounds |= SND_ENEMY;
+                        bursts.push((
+                            enemy.x + ENEMY_W * 0.5,
+                            enemy.y + ENEMY_H * 0.5,
+                            rgba(255, 220, 90, 255),
+                            8,
+                        ));
+                    } else if enemy.stun <= 0 && self.player.invincible <= 0 {
+                        self.player.invincible = 120;
+                        self.player.vx = -(self.player.facing as f32) * 4.0;
+                        self.player.vy = -5.0;
+                        self.lives -= 1;
+                        self.sounds |= SND_HURT;
+                        lost_life = true;
+                    }
+                }
+            }
+            if lost_life && self.lives <= 0 {
+                self.full_reset();
+                return self.sounds;
+            }
+            for (x, y, color, count) in bursts {
+                self.spawn_burst(x, y, color, count, 2.5);
+            }
         }
 
         for particle in self.particles.iter_mut() {
@@ -735,6 +756,7 @@ impl Game {
 
     fn apply_stage(&mut self) {
         self.enemies = make_enemies(self.stage);
+        self.under_enemies = make_under_enemies();
     }
 
     fn spawn_burst(&mut self, x: f32, y: f32, color: u32, count: u32, speed: f32) {
@@ -803,7 +825,12 @@ impl Game {
 
     fn stun_nearby(&mut self) {
         let center = self.player.x + PLAYER_W * 0.5;
-        for enemy in self.enemies.iter_mut() {
+        let enemies = if self.area == 1 {
+            &mut self.under_enemies
+        } else {
+            &mut self.enemies
+        };
+        for enemy in enemies.iter_mut() {
             if enemy.alive && (enemy.x - center).abs() < 280.0 {
                 enemy.stun = 120;
             }
@@ -873,6 +900,13 @@ impl Game {
             mix(enemy.squash as u32);
             mix(enemy.stun as u32);
         }
+        for enemy in self.under_enemies.iter() {
+            mix(enemy.x.to_bits());
+            mix(enemy.y.to_bits());
+            mix(enemy.alive as u32);
+            mix(enemy.squash as u32);
+            mix(enemy.stun as u32);
+        }
         for mushroom in self.mushrooms.iter() {
             mix(mushroom.x.to_bits());
             mix(mushroom.state as u32);
@@ -919,6 +953,13 @@ fn make_enemies(stage: u8) -> Vec<Enemy> {
     enemies
 }
 
+fn make_under_enemies() -> Vec<Enemy> {
+    vec![
+        Enemy::new(700.0, 600.0, 900.0, 0.75),
+        Enemy::new(1000.0, 950.0, 1100.0, -0.75),
+    ]
+}
+
 fn make_mushrooms() -> Vec<Mushroom> {
     vec![
         Mushroom::new(420.0),
@@ -927,6 +968,30 @@ fn make_mushrooms() -> Vec<Mushroom> {
         Mushroom::new(2650.0),
         Mushroom::new(3180.0),
     ]
+}
+
+fn advance_enemies(enemies: &mut [Enemy]) {
+    for enemy in enemies.iter_mut() {
+        if !enemy.alive {
+            if enemy.squash > 0 {
+                enemy.squash -= 1;
+            }
+            continue;
+        }
+        if enemy.stun > 0 {
+            enemy.stun -= 1;
+            continue;
+        }
+        enemy.x += enemy.vx;
+        if enemy.x < enemy.min_x {
+            enemy.x = enemy.min_x;
+            enemy.vx = enemy.vx.abs();
+        } else if enemy.x > enemy.max_x {
+            enemy.x = enemy.max_x;
+            enemy.vx = -enemy.vx.abs();
+        }
+        enemy.anim = enemy.anim.wrapping_add(1);
+    }
 }
 
 fn surface_solids() -> Vec<Rect> {
@@ -1228,6 +1293,7 @@ fn draw_underground(g: &Game) {
         fill_rect(x as i32, y as i32, w as i32, 6, GROUND);
     }
     draw_mushrooms(g, 0.0);
+    draw_enemy_slice(&g.under_enemies, 0.0);
     // Ceiling entry pipe and right-wall exit pipe.
     fill_rect(140, UNDER_TOP as i32, 95, 70, rgba(43, 52, 57, 255));
     fill_rect(134, UNDER_TOP as i32, 107, 16, rgba(62, 72, 76, 255));
@@ -1521,7 +1587,11 @@ fn draw_mushrooms(g: &Game, camera: f32) {
 }
 
 fn draw_enemies(g: &Game, camera: f32) {
-    for enemy in g.enemies.iter() {
+    draw_enemy_slice(&g.enemies, camera);
+}
+
+fn draw_enemy_slice(enemies: &[Enemy], camera: f32) {
+    for enemy in enemies.iter() {
         if !enemy.alive {
             continue;
         }

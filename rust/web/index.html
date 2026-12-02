@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lumentera — Rust/WASM Spike</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main id="stage">
+    <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="Lumentera Earth level 1"></canvas>
+    <div id="loading">Loading Earth-1 kernel and sprites…</div>
+    <div id="error" hidden></div>
+    <div id="hint">A / D or ← / → move &nbsp;·&nbsp; Space / W jump &nbsp;·&nbsp; R restart &nbsp;·&nbsp; M mute</div>
+  </main>
+  <script type="module" src="./host.js"></script>
+</body>
+</html>

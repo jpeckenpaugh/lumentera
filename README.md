@@ -65,6 +65,7 @@ Or use:
 - Start/story screens: `Enter` / `Space` to continue or start.
 - World select: `Left` / `Right` or `A` / `D` to cycle available worlds.
 - `I`: toggle Invincible on story/select screens.
+- `M`: toggle sound.
 - `F9`: debug unlock all current elements.
 - `A` / `Left`: move left.
 - `D` / `Right`: move right.
@@ -103,4 +104,16 @@ For a quick syntax check:
 
 ```powershell
 .\.venv\Scripts\python.exe -m py_compile main.py settings.py assets.py sound.py entities.py level.py rendering.py game.py
+```
+
+## Rust/WASM Browser Spike
+
+A separate Earth-1 spike tests a deterministic Rust guest plus a JS hypervisor
+(host-fed sprites, WebAudio, fixed-step loop). See
+[`docs/rust-wasm-spike.md`](docs/rust-wasm-spike.md). It does not replace the
+Pygame build.
+
+```bash
+python3 tools/build_rust.py
+python3 tools/serve_rust.py   # http://localhost:9001/rust/web/
 ```

@@ -1837,6 +1837,19 @@ fn fb_hash() -> u32 {
     h
 }
 
+/// Replay a recorded trace natively. Used by `examples/replay.rs` to prove that
+/// the wasm build and a native build produce the same state hash.
+pub fn replay_hash(seed: u32, world: u8, stage: u8, inputs: &[u32]) -> u32 {
+    let mut game = Game::new(seed);
+    game.world = world.min(3);
+    game.stage = stage.clamp(1, 3);
+    game.apply_stage();
+    for input in inputs {
+        game.tick(*input);
+    }
+    game.state_hash()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

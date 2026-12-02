@@ -47,7 +47,12 @@ run moves to Tier 2 (more/faster enemies). Three tiers loop back to Tier 1.
 ```bash
 cd rust && cargo test          # guest determinism, tiers, pipe transition
 python3 tools/build_rust.py    # wasm + atlas build
+python3 tools/parity_harness.py  # record browser trace, replay natively
 ```
+
+`tools/parity_harness.py` drives the browser, exports the recorded per-tick input
+mask, replays it through the native Rust crate, and asserts that both ends produce
+the same state hash. The last run matched at `335baae6` over 163 ticks.
 
 CI (`.github/workflows/rust-spike.yml`) runs the unit tests, builds the guest and
 atlases, and enforces a 200 KB wasm / 6 MB atlas size gate. It does not deploy.
@@ -104,6 +109,7 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 | Frame timing | sim <0.1 ms · render ~3.1 ms · blit ~0.3 ms (headless Chromium, 720p) |
 | Determinism | identical state/frame hashes across two 1200-tick replays with abilities |
 | Record/replay | captured trajectory replayed to an identical end state hash |
+| Cross-target parity | browser wasm trace replayed natively → identical hash |
 | World switch | re-decodes cached sprites, resets the tick accumulator, keeps game state |
 | Pipe transition | 30-tick fade, guest-owned area switch, deterministic |
 | Tier progression | 3 tiers; more/faster enemies in tiers 2–3 |
@@ -116,8 +122,8 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
   rectangles, not bit-identical pixels.
 - A fully dynamic texture registry; the spike still uses fixed slot IDs behind a
   per-world atlas.
-- Python↔Rust trace parity (the browser record/replay path already validates
-  determinism within the Rust build).
+- Python↔Rust trace parity against the original Pygame game; the browser wasm ↔
+  native Rust parity path is covered.
 
 ## Next
 

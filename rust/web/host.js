@@ -637,6 +637,16 @@ async function boot() {
       setWorld,
       startGame,
       lastReplay: () => lastReplayResult,
+      exportTrace: () => ({
+        seed: 0xC0FFEE,
+        world: currentWorld,
+        stage: currentStage,
+        inputs: recordedInputs ? Array.from(recordedInputs) : [],
+        endHash: recordedEndHash >>> 0,
+      }),
+      startRecording,
+      stopRecording,
+      startReplay,
       audio: () => ({ state: audioCtx ? audioCtx.state : 'none', muted, events: soundEvents }),
     };
     console.log('spike booted', Object.keys(guest.exports));

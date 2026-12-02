@@ -38,6 +38,10 @@ let accumulator = 0;
 let frameCount = 0;
 let fps = 0;
 let fpsClock = performance.now();
+let renderMs = 0;
+let blitMs = 0;
+let tickMs = 0;
+let showDebug = true;
 let frameHash = 0;
 let hudMessage = '';
 let hudMessageUntil = 0;
@@ -407,6 +411,7 @@ window.addEventListener('keydown', (event) => {
     else if (audioCtx) audioCtx.resume().catch(() => {});
     setHudMessage(muted ? 'SOUND OFF' : 'SOUND ON');
   }
+  if (key === 'f3' && !event.repeat) showDebug = !showDebug;
   if (['1', '2', '3', '4'].includes(key) && !event.repeat) {
     setWorld(Number(key) - 1);
   }
@@ -481,14 +486,15 @@ function drawHud() {
 
   ctx.save();
   ctx.textBaseline = 'top';
-  if (!COARSE) {
+  if (!COARSE && showDebug) {
     ctx.fillStyle = 'rgba(5, 12, 9, 0.74)';
-    ctx.fillRect(14, H - 78, 430, 60);
+    ctx.fillRect(14, H - 96, 470, 78);
     ctx.fillStyle = '#b8d8c6';
     ctx.font = '14px ui-monospace, Menlo, monospace';
-    ctx.fillText(`fps ${fps.toFixed(0).padStart(3, ' ')}   tick ${exports.app_ticks()}`, 28, H - 68);
-    ctx.fillText(`state ${hex(exports.app_state_hash())}   fb ${hex(frameHash)}`, 28, H - 48);
-    ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   stage ${currentStage}   area ${area}`, 28, H - 28);
+    ctx.fillText(`fps ${fps.toFixed(0).padStart(3, ' ')}   tick ${exports.app_ticks()}   sim ${tickMs.toFixed(1)} ms`, 28, H - 86);
+    ctx.fillText(`render ${renderMs.toFixed(2)} ms   blit ${blitMs.toFixed(2)} ms`, 28, H - 66);
+    ctx.fillText(`state ${hex(exports.app_state_hash())}   fb ${hex(frameHash)}`, 28, H - 46);
+    ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   stage ${currentStage}   area ${area}`, 28, H - 26);
   }
 
   if (hudMessage && performance.now() < hudMessageUntil) {
@@ -535,6 +541,7 @@ function frame(now) {
   accumulator += Math.min(now - last, 200);
   last = now;
 
+  const tickStart = performance.now();
   while (accumulator >= STEP_MS) {
     if (replayInputs && replayIndex >= replayInputs.length) {
       const actual = guest.exports.app_state_hash() >>> 0;
@@ -572,9 +579,15 @@ function frame(now) {
     if (sounds) playSounds(sounds);
     accumulator -= STEP_MS;
   }
+  tickMs = performance.now() - tickStart;
 
+  const renderStart = performance.now();
   guest.exports.app_render();
+  const renderEnd = performance.now();
   blit();
+  const blitEnd = performance.now();
+  renderMs = renderEnd - renderStart;
+  blitMs = blitEnd - renderEnd;
   frameCount += 1;
   if (now - fpsClock >= 500) {
     fps = (frameCount * 1000) / (now - fpsClock);

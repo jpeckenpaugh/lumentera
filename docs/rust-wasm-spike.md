@@ -40,6 +40,16 @@ At the far right, the refinery sinks and the Tree of Life emerges when you
 restore the level. Completion advances to the next world; after Fire, the next
 run moves to Tier 2 (more/faster enemies). Three tiers loop back to Tier 1.
 
+## Verify
+
+```bash
+cd rust && cargo test          # guest determinism, tiers, pipe transition
+python3 tools/build_rust.py    # wasm + atlas build
+```
+
+CI (`.github/workflows/rust-spike.yml`) runs the unit tests, builds the guest and
+atlases, and enforces a 200 KB wasm / 6 MB atlas size gate. It does not deploy.
+
 ## Guest ABI
 
 | Export | Purpose |

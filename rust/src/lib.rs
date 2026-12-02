@@ -1766,3 +1766,62 @@ fn fb_hash() -> u32 {
     }
     h
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(ticks: u32) -> u32 {
+        let mut game = Game::new(0xC0FFEE);
+        for t in 0..ticks {
+            let mut input = INPUT_RIGHT;
+            if t % 40 == 0 {
+                input |= INPUT_JUMP_PRESSED;
+            }
+            game.tick(input);
+        }
+        game.state_hash()
+    }
+
+    #[test]
+    fn deterministic_tick_sequence() {
+        assert_eq!(run(900), run(900));
+    }
+
+    #[test]
+    fn tiers_add_enemies() {
+        assert_eq!(make_enemies(1).len(), 3);
+        assert_eq!(make_enemies(2).len(), 5);
+        assert_eq!(make_enemies(3).len(), 7);
+    }
+
+    #[test]
+    fn surface_pipe_transitions_to_underground_and_back() {
+        let mut game = Game::new(7);
+        game.player.x = PIPE_X + PIPE_W * 0.5 - PLAYER_W * 0.5;
+        game.player.y = PIPE_Y - PLAYER_H;
+        game.player.on_ground = true;
+        game.tick(INPUT_DOWN_PRESSED);
+        for _ in 0..TRANSITION_FRAMES {
+            game.tick(0);
+        }
+        assert_eq!(game.area, 1);
+        assert_eq!(game.player.x, UNDER_SPAWN_X);
+
+        game.player.x = WALL_PIPE_X - PLAYER_W + 8.0;
+        game.player.y = UNDER_BOTTOM - PLAYER_H;
+        game.player.on_ground = true;
+        game.tick(0);
+        for _ in 0..TRANSITION_FRAMES {
+            game.tick(0);
+        }
+        assert_eq!(game.area, 0);
+    }
+
+    #[test]
+    fn stage_difficulty_changes_enemy_speed() {
+        let easy = make_enemies(1);
+        let hard = make_enemies(3);
+        assert!(hard[0].vx.abs() > easy[0].vx.abs());
+    }
+}

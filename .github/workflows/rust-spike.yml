@@ -1,0 +1,68 @@
+name: rust-spike
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "tools/build_rust.py"
+      - "tools/pack_rust_atlas.py"
+      - "assets/sprites/**"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "tools/build_rust.py"
+      - "tools/pack_rust_atlas.py"
+      - "assets/sprites/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install atlas toolchain
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pygame-ce==2.5.7"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Guest unit tests
+        run: cargo test --manifest-path rust/Cargo.toml
+
+      - name: Build wasm + atlases
+        run: python tools/build_rust.py
+
+      - name: Size gates
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          wasm = Path("rust/web/guest.wasm")
+          atlas = Path("rust/web/atlas/index.json")
+          assert wasm.is_file(), "missing guest.wasm"
+          assert atlas.is_file(), "missing atlas index"
+          size = wasm.stat().st_size
+          print(f"guest.wasm: {size} bytes")
+          assert size < 200_000, "guest wasm exceeded 200 KB"
+          total = sum(p.stat().st_size for p in Path("rust/web/atlas").glob("*.png"))
+          print(f"atlas payload: {total / 1024:.1f} KiB")
+          assert total < 6_000_000, "atlas payload exceeded 6 MB"
+          PY
+
+      - name: Upload spike artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumentera-rust-spike
+          path: |
+            rust/web/index.html
+            rust/web/host.js
+            rust/web/style.css
+            rust/web/guest.wasm
+            rust/web/atlas/

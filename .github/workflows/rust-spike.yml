@@ -1,18 +1,13 @@
 name: rust-spike
 
 on:
-  push:
-    paths:
-      - "rust/**"
-      - "tools/build_rust.py"
-      - "tools/pack_rust_atlas.py"
-      - "assets/sprites/**"
   pull_request:
     paths:
       - "rust/**"
       - "tools/build_rust.py"
       - "tools/pack_rust_atlas.py"
       - "assets/sprites/**"
+      - ".github/workflows/rust-spike.yml"
   workflow_dispatch:
 
 jobs:

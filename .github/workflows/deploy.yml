@@ -3,6 +3,13 @@ name: Deploy Lumentera to Pages
 on:
   push:
     branches: [main]
+    paths:
+      - "rust/**"
+      - "tools/build_rust.py"
+      - "tools/pack_rust_atlas.py"
+      - "assets/sprites/**"
+      - "CNAME"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:

@@ -433,7 +433,7 @@ def draw_hud(surface, font, player, level=None):
     surface.blit(text, (20, 16))
 
 
-def draw_debug_overlay(surface, font, clock, controllers=None):
+def draw_debug_overlay(surface, font, clock, controllers=None, audio_info=None):
     controller_label = "controller: none"
     if controllers:
         names = [controller.get_name() for controller in controllers]
@@ -445,6 +445,8 @@ def draw_debug_overlay(surface, font, clock, controllers=None):
         f"display: {pygame.display.get_driver()}",
         controller_label,
     )
+    if audio_info:
+        lines = lines + (audio_info,)
     rendered_lines = [font.render(line, True, (238, 250, 255)) for line in lines]
     width = max(line.get_width() for line in rendered_lines) + 22
     height = len(rendered_lines) * 24 + 14
@@ -693,6 +695,7 @@ def draw_story_card(
     invincible=False,
     starting_magic_level=MAX_ELEMENT_CHARGES,
     debug_overlay_enabled=False,
+    sound_enabled=True,
 ):
     draw_background(surface, 0, scenery, environment_sprites, nature_sprites)
     ground_preview = pygame.Rect(0, GROUND_Y, LEVEL_WIDTH, SCREEN_HEIGHT - GROUND_Y)
@@ -712,7 +715,8 @@ def draw_story_card(
         option_label = "Invincible: On" if invincible else "Invincible: Off"
         magic_label = f"Starting Magic Level: {starting_magic_level}"
         debug_label = "Debug Overlay: On" if debug_overlay_enabled else "Debug Overlay: Off"
-        draw_menu_items(surface, font, (option_label, magic_label, debug_label, "Back"), options_menu_index, 475)
+        sound_label = "Sound: On" if sound_enabled else "Sound: Off"
+        draw_menu_items(surface, font, (option_label, magic_label, debug_label, sound_label, "Back"), options_menu_index, 475)
         return
 
     draw_menu_items(surface, title_font, ("Start", "Options"), title_menu_index, 475)

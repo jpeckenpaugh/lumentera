@@ -1,6 +1,6 @@
+import asyncio
 import math
 import random
-import sys
 
 import pygame
 
@@ -77,6 +77,8 @@ def key_action(key):
         return "debug_unlock"
     if key == INVINCIBLE_TOGGLE_KEY:
         return "toggle_invincible"
+    if key == SOUND_TOGGLE_KEY:
+        return "toggle_sound"
     if key in (pygame.K_RETURN, pygame.K_SPACE):
         return "confirm"
     if key in (pygame.K_LEFT, pygame.K_a):
@@ -121,7 +123,7 @@ def controller_hat_action(value):
     return None
 
 
-def main():
+async def main():
     try:
         pygame.mixer.pre_init(SAMPLE_RATE, -16, 1, 256)
         pygame.init()
@@ -629,7 +631,7 @@ def main():
 
     def present_frame():
         if debug_overlay_enabled:
-            draw_debug_overlay(screen, font, clock, controllers)
+            draw_debug_overlay(screen, font, clock, controllers, sounds.debug_info())
         if overlay_menu_open:
             draw_overlay_menu(screen, title_font, font, overlay_menu_items(), overlay_menu_index)
         pygame.display.flip()
@@ -637,6 +639,10 @@ def main():
 
     running = True
     while running:
+        # Yield to the browser event loop on every outer iteration. This is
+        # reached before the frame body and before any `continue`, so the
+        # title, story, select, transition, and gameplay frames all yield.
+        await asyncio.sleep(0)
         ticks = pygame.time.get_ticks()
         if game_state == "play" and level_complete_timer == 0 and not overlay_menu_open:
             tick_element_recharges()
@@ -685,6 +691,15 @@ def main():
                 elif action == "toggle_invincible" and game_state in ("story", "select"):
                     invincible_mode = not invincible_mode
                     select_message = "INVINCIBLE ON" if invincible_mode else "INVINCIBLE OFF"
+                elif action == "toggle_sound":
+                    sounds.toggle_muted()
+                    message = "SOUND OFF" if sounds.muted else "SOUND ON"
+                    if game_state in ("story", "select"):
+                        select_message = message
+                    else:
+                        banners.append(Banner(message, 60))
+                    if not sounds.muted:
+                        sounds.play("spore")
                 elif game_state == "ability_tip":
                     if action == "confirm":
                         ability_tip = None
@@ -701,9 +716,9 @@ def main():
                                 title_screen_mode = "options"
                     elif title_screen_mode == "options":
                         if action == "up":
-                            options_menu_index = (options_menu_index - 1) % 4
+                            options_menu_index = (options_menu_index - 1) % 5
                         elif action == "down":
-                            options_menu_index = (options_menu_index + 1) % 4
+                            options_menu_index = (options_menu_index + 1) % 5
                         elif action in ("left", "right", "confirm"):
                             if options_menu_index == 0:
                                 invincible_mode = not invincible_mode
@@ -712,7 +727,11 @@ def main():
                                 starting_magic_level = (starting_magic_level + offset) % (MAX_ELEMENT_CHARGES + 1)
                             elif options_menu_index == 2:
                                 debug_overlay_enabled = not debug_overlay_enabled
-                            elif options_menu_index == 3 and action == "confirm":
+                            elif options_menu_index == 3:
+                                sounds.toggle_muted()
+                                if not sounds.muted:
+                                    sounds.play("spore")
+                            elif options_menu_index == 4 and action == "confirm":
                                 title_screen_mode = "menu"
                         elif action in ("fire", "reset"):
                             title_screen_mode = "menu"
@@ -807,6 +826,7 @@ def main():
                 invincible_mode,
                 starting_magic_level,
                 debug_overlay_enabled,
+                not sounds.muted,
             )
             present_frame()
             continue
@@ -1189,8 +1209,7 @@ def main():
         present_frame()
 
     pygame.quit()
-    sys.exit()
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

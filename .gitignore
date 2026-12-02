@@ -1,5 +1,9 @@
 .venv/
+.venv-web/
 __pycache__/
 *.pyc
 .DS_Store
+build/
+rust/target/
+rust/web/guest.wasm
 tmp/**/*.zip

@@ -1,0 +1,4 @@
+[submodule "submodules/wasm-fb-livive-net"]
+	path = submodules/wasm-fb-livive-net
+	url = git@github.com:jpeckenpaugh/wasm-fb-livive-net.git
+	branch = main

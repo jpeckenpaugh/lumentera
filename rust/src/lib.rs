@@ -54,6 +54,11 @@ const S_CLOUD: usize = 13;
 const S_TREE_BG: usize = 14;
 const S_BUSH: usize = 15;
 const S_TUFT: usize = 16;
+const S_FONT: usize = 17;
+const FONT_COLS: i32 = 12;
+const FONT_CELL_W: i32 = 24;
+const FONT_CELL_H: i32 = 32;
+const FONT_ADVANCE: i32 = 15;
 
 const SND_JUMP: u32 = 1 << 0;
 const SND_SPORE: u32 = 1 << 1;
@@ -63,6 +68,7 @@ const SND_HURT: u32 = 1 << 4;
 const SND_FIRE: u32 = 1 << 5;
 const SND_RAIN: u32 = 1 << 6;
 const SND_POUND: u32 = 1 << 7;
+const SND_PIPE: u32 = 1 << 8;
 
 const INPUT_LEFT: u32 = 1 << 0;
 const INPUT_RIGHT: u32 = 1 << 1;
@@ -84,6 +90,23 @@ const GOAL_X: f32 = 2100.0;
 const GOAL_Y: f32 = GROUND_Y - 360.0;
 const GOAL_W: f32 = 270.0;
 const GOAL_H: f32 = 360.0;
+
+const PIPE_X: f32 = 1500.0;
+const PIPE_W: f32 = 95.0;
+const PIPE_H: f32 = 78.0;
+const PIPE_Y: f32 = GROUND_Y - PIPE_H;
+const UNDER_LEFT: f32 = 70.0;
+const UNDER_TOP: f32 = 92.0;
+const UNDER_RIGHT: f32 = 1210.0;
+const UNDER_BOTTOM: f32 = 610.0;
+const UNDER_SPAWN_X: f32 = 175.0;
+const WALL_PIPE_X: f32 = 1150.0;
+const WALL_PIPE_W: f32 = 60.0;
+const TRANSITION_FRAMES: i32 = 30;
+const UNDER_PLATFORMS: [(f32, f32, f32, f32); 2] = [
+    (300.0, 470.0, 200.0, 24.0),
+    (820.0, 360.0, 220.0, 24.0),
+];
 
 #[inline]
 const fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
@@ -245,6 +268,9 @@ struct Game {
     sounds: u32,
     seed: u32,
     world: u8,
+    area: u8,
+    transition: i32,
+    transition_target: u8,
     charges: [u8; 4],
     cooldowns: [i32; 4],
 }
@@ -266,6 +292,9 @@ impl Game {
             sounds: 0,
             seed,
             world: 0,
+            area: 0,
+            transition: 0,
+            transition_target: 0,
             charges: [MAX_CHARGES; 4],
             cooldowns: [0; 4],
         }
@@ -279,6 +308,16 @@ impl Game {
         }
         if self.complete {
             return 0;
+        }
+        if self.transition > 0 {
+            self.transition -= 1;
+            if self.transition == TRANSITION_FRAMES / 2 {
+                self.apply_area_switch();
+            }
+            if self.transition == 0 {
+                self.transition_target = self.area;
+            }
+            return self.sounds;
         }
 
         let left = input & INPUT_LEFT != 0;
@@ -390,7 +429,11 @@ impl Game {
             self.player.vy = (self.player.vy + GRAVITY).min(MAX_FALL);
         }
 
-        let solids = solid_rects();
+        let solids = if self.area == 0 {
+            surface_solids()
+        } else {
+            underground_solids()
+        };
 
         self.player.x += self.player.vx;
         for solid in solids.iter() {
@@ -403,7 +446,12 @@ impl Game {
                 self.player.vx = 0.0;
             }
         }
-        self.player.x = self.player.x.clamp(0.0, LEVEL_W - PLAYER_W);
+        let (min_x, max_x) = if self.area == 0 {
+            (0.0, LEVEL_W - PLAYER_W)
+        } else {
+            (UNDER_LEFT, UNDER_RIGHT - PLAYER_W)
+        };
+        self.player.x = self.player.x.clamp(min_x, max_x);
 
         let was_pounding = self.player.pounding;
         self.player.on_ground = false;
@@ -433,6 +481,17 @@ impl Game {
             }
         }
 
+        if self.area == 0 && down_pressed && self.player.on_ground && self.on_surface_pipe() {
+            self.begin_transition(1);
+            return self.sounds;
+        }
+        if self.area == 1 && self.player.on_ground && self.player.x + PLAYER_W >= WALL_PIPE_X {
+            self.begin_transition(0);
+            return self.sounds;
+        }
+
+        let player_rect = self.player.rect();
+        if self.area == 0 {
         for enemy in self.enemies.iter_mut() {
             if !enemy.alive {
                 if enemy.squash > 0 {
@@ -455,7 +514,6 @@ impl Game {
             enemy.anim = enemy.anim.wrapping_add(1);
         }
 
-        let player_rect = self.player.rect();
         let mut lost_life = false;
         for enemy in self.enemies.iter_mut() {
             if !enemy.alive {
@@ -482,32 +540,7 @@ impl Game {
             return self.sounds;
         }
 
-        for mushroom in self.mushrooms.iter_mut() {
-            match mushroom.state {
-                0 => {
-                    let trigger = Rect::new(
-                        mushroom.x - 5.0,
-                        mushroom.y - 34.0 - 4.0,
-                        58.0 + 10.0,
-                        34.0 + 8.0,
-                    );
-                    if player_rect.intersects(&trigger) {
-                        mushroom.state = 1;
-                        mushroom.timer = 0;
-                        self.sounds |= SND_SPORE;
-                    }
-                }
-                1 => {
-                    mushroom.timer += 1;
-                    if mushroom.timer >= 34 && !mushroom.released {
-                        mushroom.released = true;
-                        self.score += 2 + ((mushroom.x as i32).max(0) / 7 % 2) as u32;
-                        self.sounds |= SND_SPORE;
-                    }
-                }
-                _ => {}
-            }
-        }
+        self.update_mushrooms(player_rect);
 
         for fireball in self.fireballs.iter_mut() {
             if fireball.timer <= 0 {
@@ -549,6 +582,11 @@ impl Game {
             }
         }
         self.rain.retain(|c| c.timer > 0);
+        }
+
+        if self.area == 1 {
+            self.update_mushrooms(player_rect);
+        }
 
         if self.player.y > 820.0 {
             self.lives -= 1;
@@ -560,10 +598,12 @@ impl Game {
             self.respawn_player();
         }
 
-        let goal = Rect::new(GOAL_X, GOAL_Y, GOAL_W, GOAL_H);
-        if !self.complete && self.player.rect().intersects(&goal) {
-            self.complete = true;
-            self.sounds |= SND_COMPLETE;
+        if self.area == 0 {
+            let goal = Rect::new(GOAL_X, GOAL_Y, GOAL_W, GOAL_H);
+            if !self.complete && self.player.rect().intersects(&goal) {
+                self.complete = true;
+                self.sounds |= SND_COMPLETE;
+            }
         }
 
         for i in 0..4 {
@@ -582,20 +622,91 @@ impl Game {
             }
         }
 
-        let target_camera = (self.player.x + PLAYER_W * 0.5 - W as f32 * 0.5)
-            .clamp(0.0, LEVEL_W - W as f32);
+        let target_camera = if self.area == 0 {
+            (self.player.x + PLAYER_W * 0.5 - W as f32 * 0.5).clamp(0.0, LEVEL_W - W as f32)
+        } else {
+            0.0
+        };
         self.camera += (target_camera - self.camera) * 0.15;
 
         self.sounds
     }
 
-    fn use_charge(&mut self, index: usize) -> bool {
-        if self.charges[index] == 0 {
+    fn update_mushrooms(&mut self, player_rect: Rect) {
+        for mushroom in self.mushrooms.iter_mut() {
+            match mushroom.state {
+                0 => {
+                    let trigger = Rect::new(
+                        mushroom.x - 5.0,
+                        mushroom.y - 34.0 - 4.0,
+                        58.0 + 10.0,
+                        34.0 + 8.0,
+                    );
+                    if player_rect.intersects(&trigger) {
+                        mushroom.state = 1;
+                        mushroom.timer = 0;
+                        self.sounds |= SND_SPORE;
+                    }
+                }
+                1 => {
+                    mushroom.timer += 1;
+                    if mushroom.timer >= 34 && !mushroom.released {
+                        mushroom.released = true;
+                        self.score += 2 + ((mushroom.x as i32).max(0) / 7 % 2) as u32;
+                        self.sounds |= SND_SPORE;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn use_charge(&mut self, index: usize) -> bool {        if self.charges[index] == 0 {
             return false;
         }
         self.charges[index] -= 1;
         self.cooldowns[index] = ABILITY_COOLDOWN;
         true
+    }
+
+    fn begin_transition(&mut self, target: u8) {
+        if self.transition > 0 {
+            return;
+        }
+        self.transition = TRANSITION_FRAMES;
+        self.transition_target = target;
+        self.sounds |= SND_PIPE;
+    }
+
+    fn apply_area_switch(&mut self) {
+        self.player.vx = 0.0;
+        self.player.vy = 0.0;
+        self.player.on_ground = false;
+        self.player.pounding = false;
+        self.player.can_glide = false;
+        self.fireballs.clear();
+        self.rain.clear();
+        if self.transition_target == 1 {
+            self.area = 1;
+            self.player.x = UNDER_SPAWN_X;
+            self.player.y = UNDER_BOTTOM - PLAYER_H;
+            self.camera = 0.0;
+        } else {
+            self.area = 0;
+            self.player.x = PIPE_X + PIPE_W * 0.5 - PLAYER_W * 0.5;
+            self.player.y = PIPE_Y - PLAYER_H;
+            self.camera = (self.player.x + PLAYER_W * 0.5 - W as f32 * 0.5)
+                .clamp(0.0, LEVEL_W - W as f32);
+        }
+    }
+
+    fn on_surface_pipe(&self) -> bool {
+        let r = self.player.rect();
+        let center = r.x + PLAYER_W * 0.5;
+        self.player.on_ground
+            && center >= PIPE_X + PIPE_W * 0.25
+            && center <= PIPE_X + PIPE_W * 0.75
+            && (r.y + PLAYER_H - PIPE_Y).abs() <= 3.0
     }
 
     fn stun_nearby(&mut self) {
@@ -609,6 +720,10 @@ impl Game {
 
     fn respawn_player(&mut self) {
         self.player = Player::new();
+        if self.area == 1 {
+            self.player.x = UNDER_SPAWN_X;
+            self.player.y = UNDER_BOTTOM - PLAYER_H;
+        }
         self.player.invincible = 90;
         self.player.double_jump_available = true;
         self.camera = 0.0;
@@ -631,6 +746,8 @@ impl Game {
         };
         mix(self.ticks);
         mix(self.world as u32);
+        mix(self.area as u32);
+        mix(self.transition as u32);
         mix(self.player.x.to_bits());
         mix(self.player.y.to_bits());
         mix(self.player.vx.to_bits());
@@ -693,8 +810,8 @@ fn make_mushrooms() -> Vec<Mushroom> {
     ]
 }
 
-fn solid_rects() -> [Rect; 6] {
-    [
+fn surface_solids() -> Vec<Rect> {
+    vec![
         Rect::new(
             GROUND_SEGMENTS[0].0,
             GROUND_Y,
@@ -711,6 +828,33 @@ fn solid_rects() -> [Rect; 6] {
         Rect::new(PLATFORMS[1].0, PLATFORMS[1].1, PLATFORMS[1].2, PLATFORMS[1].3),
         Rect::new(PLATFORMS[2].0, PLATFORMS[2].1, PLATFORMS[2].2, PLATFORMS[2].3),
         Rect::new(PLATFORMS[3].0, PLATFORMS[3].1, PLATFORMS[3].2, PLATFORMS[3].3),
+        Rect::new(PIPE_X, PIPE_Y, PIPE_W, PIPE_H),
+    ]
+}
+
+fn underground_solids() -> Vec<Rect> {
+    vec![
+        Rect::new(UNDER_LEFT, UNDER_BOTTOM, UNDER_RIGHT - UNDER_LEFT, 110.0),
+        Rect::new(UNDER_LEFT, 0.0, UNDER_RIGHT - UNDER_LEFT, UNDER_TOP),
+        Rect::new(0.0, UNDER_TOP, UNDER_LEFT, UNDER_BOTTOM - UNDER_TOP),
+        Rect::new(
+            UNDER_RIGHT,
+            UNDER_TOP,
+            W as f32 - UNDER_RIGHT,
+            UNDER_BOTTOM - UNDER_TOP,
+        ),
+        Rect::new(
+            UNDER_PLATFORMS[0].0,
+            UNDER_PLATFORMS[0].1,
+            UNDER_PLATFORMS[0].2,
+            UNDER_PLATFORMS[0].3,
+        ),
+        Rect::new(
+            UNDER_PLATFORMS[1].0,
+            UNDER_PLATFORMS[1].1,
+            UNDER_PLATFORMS[1].2,
+            UNDER_PLATFORMS[1].3,
+        ),
     ]
 }
 
@@ -749,6 +893,11 @@ pub extern "C" fn app_set_world(world: i32) {
 #[no_mangle]
 pub extern "C" fn app_world() -> i32 {
     unsafe { GAME.as_ref().map(|g| g.world as i32).unwrap_or(0) }
+}
+
+#[no_mangle]
+pub extern "C" fn app_area() -> i32 {
+    unsafe { GAME.as_ref().map(|g| g.area as i32).unwrap_or(0) }
 }
 
 #[no_mangle]
@@ -881,20 +1030,217 @@ fn render(g: &mut Game) {
     };
     let camera = g.camera + shake;
 
-    draw_sky();
-    draw_clouds(camera);
-    draw_hills(camera);
-    draw_background_trees(camera);
-    draw_pits(camera);
-    draw_ground(camera);
-    draw_platforms(camera);
-    draw_goal(camera);
-    draw_mushrooms(g, camera);
-    draw_enemies(g, camera);
-    draw_rain(g, camera);
-    draw_fireballs(g, camera);
-    draw_player(g, camera);
-    draw_foreground(camera);
+    if g.area == 0 {
+        draw_sky();
+        draw_clouds(camera);
+        draw_hills(camera);
+        draw_background_trees(camera);
+        draw_pits(camera);
+        draw_ground(camera);
+        draw_platforms(camera);
+        draw_pipe(g, camera);
+        draw_goal(camera);
+        draw_mushrooms(g, camera);
+        draw_enemies(g, camera);
+        draw_rain(g, camera);
+        draw_fireballs(g, camera);
+        draw_player(g, camera);
+        draw_foreground(camera);
+    } else {
+        draw_underground(g);
+    }
+    draw_hud(g);
+    draw_transition(g);
+}
+
+fn draw_pipe(g: &Game, camera: f32) {
+    let x = (PIPE_X - camera) as i32;
+    let y = PIPE_Y as i32;
+    fill_rect(x + 7, y + 13, PIPE_W as i32 - 14, PIPE_H as i32 - 13, rgba(18, 23, 26, 255));
+    fill_rect(x, y, PIPE_W as i32, 18, rgba(62, 72, 76, 255));
+    fill_rect(x + 4, y + 30, PIPE_W as i32 - 8, 8, rgba(43, 52, 57, 255));
+    fill_rect(x + 34, y + 34, 26, 26, rgba(149, 75, 38, 255));
+    fill_rect(x + 46, y + 30, 3, 34, rgba(18, 23, 26, 255));
+    fill_rect(x + 30, y + 46, 34, 3, rgba(18, 23, 26, 255));
+    // Prompt marker when the player is standing on the pipe.
+    if g.on_surface_pipe() {
+        fill_rect(x + 38, y - 18, 20, 8, rgba(255, 212, 90, 255));
+    }
+}
+
+fn draw_underground(g: &Game) {
+    fill_rect(0, 0, W as i32, H as i32, rgba(34, 24, 19, 255));
+    fill_rect(
+        UNDER_LEFT as i32,
+        UNDER_TOP as i32,
+        (UNDER_RIGHT - UNDER_LEFT) as i32,
+        (UNDER_BOTTOM - UNDER_TOP) as i32,
+        rgba(68, 47, 34, 255),
+    );
+    fill_rect(
+        UNDER_LEFT as i32,
+        UNDER_BOTTOM as i32,
+        (UNDER_RIGHT - UNDER_LEFT) as i32,
+        110,
+        DIRT,
+    );
+    fill_rect(
+        UNDER_LEFT as i32,
+        UNDER_BOTTOM as i32,
+        (UNDER_RIGHT - UNDER_LEFT) as i32,
+        14,
+        GROUND,
+    );
+    for (x, y, w, h) in UNDER_PLATFORMS {
+        fill_rect(x as i32, y as i32, w as i32, h as i32, PLATFORM);
+        fill_rect(x as i32, y as i32, w as i32, 6, GROUND);
+    }
+    draw_mushrooms(g, 0.0);
+    // Ceiling entry pipe and right-wall exit pipe.
+    fill_rect(140, UNDER_TOP as i32, 95, 70, rgba(43, 52, 57, 255));
+    fill_rect(134, UNDER_TOP as i32, 107, 16, rgba(62, 72, 76, 255));
+    fill_rect(WALL_PIPE_X as i32, 532, WALL_PIPE_W as i32, 78, rgba(43, 52, 57, 255));
+    fill_rect(WALL_PIPE_X as i32, 526, WALL_PIPE_W as i32, 14, rgba(62, 72, 76, 255));
+    fill_rect(1172, 558, 20, 20, rgba(149, 75, 38, 255));
+    draw_player(g, 0.0);
+}
+
+fn draw_hud(g: &Game) {
+    let panel = rgba(8, 20, 14, 255);
+    fill_rect_alpha(14, 12, 640, 64, panel, 185);
+    let header = format!(
+        "SPORES {}  LIVES {}  {} 1  {}",
+        g.score,
+        g.lives,
+        world_name(g.world),
+        area_name(g.area)
+    );
+    draw_text(&header, 28, 18, 1, rgba(234, 246, 239, 255));
+    let elements = format!(
+        "E{} W{} A{} F{}   DOWN POUND   UP RAIN   CTRL FIRE",
+        g.charges[0], g.charges[1], g.charges[2], g.charges[3]
+    );
+    draw_text(&elements, 28, 44, 1, rgba(184, 216, 198, 255));
+
+    let badge = "RUST/WASM HOST-FED";
+    let badge_w = text_width(badge, 1);
+    draw_text(
+        badge,
+        W as i32 - 24 - badge_w,
+        18,
+        1,
+        rgba(255, 212, 90, 255),
+    );
+
+    if g.complete {
+        fill_rect_alpha(0, 0, W as i32, H as i32, rgba(0, 0, 0, 255), 150);
+        draw_text_centered(
+            "BALANCE RESTORED",
+            (H / 2 - 92) as i32,
+            3,
+            rgba(255, 212, 90, 255),
+        );
+        let sub = format!("{} LEVEL 1", world_name(g.world));
+        draw_text_centered(&sub, (H / 2 + 10) as i32, 1, rgba(234, 246, 239, 255));
+        draw_text_centered(
+            "ENTER NEXT WORLD    R REPLAY",
+            (H / 2 + 46) as i32,
+            1,
+            rgba(184, 216, 198, 255),
+        );
+    }
+}
+
+fn draw_text(text: &str, x: i32, y: i32, scale: i32, tint: u32) {
+    let mut cursor = x;
+    for ch in text.chars() {
+        let code = ch as u32;
+        if code < 32 || code > 127 {
+            cursor += FONT_ADVANCE * scale;
+            continue;
+        }
+        let index = (code - 32) as i32;
+        let sx = (index % FONT_COLS) * FONT_CELL_W;
+        let sy = (index / FONT_COLS) * FONT_CELL_H;
+        blit_glyph(sx, sy, cursor, y, scale, tint);
+        cursor += FONT_ADVANCE * scale;
+    }
+}
+
+fn draw_text_centered(text: &str, y: i32, scale: i32, tint: u32) {
+    let width = text_width(text, scale);
+    draw_text(text, (W as i32 - width) / 2, y, scale, tint);
+}
+
+fn text_width(text: &str, scale: i32) -> i32 {
+    text.chars().count() as i32 * FONT_ADVANCE * scale
+}
+
+fn blit_glyph(sx: i32, sy: i32, dx: i32, dy: i32, scale: i32, tint: u32) {
+    unsafe {
+        let Some(sprite) = SPRITES.get(S_FONT).and_then(|s| s.as_ref()) else {
+            return;
+        };
+        let tr = tint & 0xff;
+        let tg = (tint >> 8) & 0xff;
+        let tb = (tint >> 16) & 0xff;
+        for row in 0..FONT_CELL_H {
+            for col in 0..FONT_CELL_W {
+                let src_x = sx + col;
+                let src_y = sy + row;
+                if src_x < 0 || src_y < 0 || src_x >= sprite.w as i32 || src_y >= sprite.h as i32 {
+                    continue;
+                }
+                let src = sprite.px[src_y as usize * sprite.w + src_x as usize];
+                let a = (src >> 24) & 0xff;
+                if a == 0 {
+                    continue;
+                }
+                let color = (a << 24) | (tb << 16) | (tg << 8) | tr;
+                for oy in 0..scale {
+                    for ox in 0..scale {
+                        let px = dx + col * scale + ox;
+                        let py = dy + row * scale + oy;
+                        if px < 0 || py < 0 || px >= W as i32 || py >= H as i32 {
+                            continue;
+                        }
+                        let index = py as usize * W + px as usize;
+                        FB[index] = blend(FB[index], color, a);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn world_name(world: u8) -> &'static str {
+    match world {
+        1 => "WATER",
+        2 => "AIR",
+        3 => "FIRE",
+        _ => "EARTH",
+    }
+}
+
+fn area_name(area: u8) -> &'static str {
+    if area == 0 {
+        "SURFACE"
+    } else {
+        "UNDERGROUND"
+    }
+}
+
+fn draw_transition(g: &Game) {
+    if g.transition <= 0 {
+        return;
+    }
+    let half = (TRANSITION_FRAMES / 2).max(1);
+    let alpha = if g.transition > half {
+        (TRANSITION_FRAMES - g.transition) * 255 / half
+    } else {
+        g.transition * 255 / half
+    };
+    fill_overlay(alpha as u32);
 }
 
 fn draw_sky() {
@@ -1107,6 +1453,40 @@ fn fill_rect(x: i32, y: i32, w: i32, h: i32, color: u32) {
         for row in y0..y1 {
             let base = row as usize * W;
             FB[base + x0 as usize..base + x1 as usize].fill(color);
+        }
+    }
+}
+
+fn fill_overlay(alpha: u32) {
+    if alpha == 0 {
+        return;
+    }
+    unsafe {
+        for pixel in FB.iter_mut() {
+            *pixel = blend(*pixel, 0xff00_0000, alpha.min(255));
+        }
+    }
+}
+
+fn fill_rect_alpha(x: i32, y: i32, w: i32, h: i32, color: u32, alpha: u32) {
+    if w <= 0 || h <= 0 || alpha == 0 {
+        return;
+    }
+    let x0 = x.max(0);
+    let y0 = y.max(0);
+    let x1 = (x + w).min(W as i32);
+    let y1 = (y + h).min(H as i32);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let alpha = alpha.min(255);
+    unsafe {
+        for row in y0..y1 {
+            let base = row as usize * W;
+            for col in x0..x1 {
+                let index = base + col as usize;
+                FB[index] = blend(FB[index], color, alpha);
+            }
         }
     }
 }

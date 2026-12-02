@@ -56,6 +56,119 @@ body {
   letter-spacing: 0.02em;
 }
 
+#title {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(20, 63, 42, 0.55), rgba(7, 17, 12, 0.94) 68%),
+    #07110c;
+  text-align: center;
+}
+
+.title-card {
+  width: min(720px, 100%);
+  padding: clamp(18px, 4vw, 42px);
+  border: 1px solid rgba(255, 212, 90, 0.24);
+  border-radius: 22px;
+  background: rgba(6, 16, 11, 0.72);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: #9ab8a8;
+  font: 600 12px/1.4 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.22em;
+}
+
+.title-card h1 {
+  margin: 0;
+  color: #ffd45a;
+  font-size: clamp(44px, 8vw, 82px);
+  letter-spacing: 0.06em;
+  line-height: 0.95;
+  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
+}
+
+.subtitle {
+  margin: 10px 0 22px;
+  color: #eaf6ef;
+  font-size: clamp(13px, 2vw, 17px);
+  letter-spacing: 0.32em;
+}
+
+.prompt {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.worlds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+
+.worlds button {
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 212, 90, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 212, 90, 0.08);
+  color: #eaf6ef;
+  font: 700 13px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.worlds button span {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: rgba(255, 212, 90, 0.2);
+  color: #ffd45a;
+  font-size: 11px;
+}
+
+.worlds button:hover,
+.worlds button:focus-visible {
+  border-color: #ffd45a;
+  background: rgba(255, 212, 90, 0.18);
+  outline: none;
+}
+
+.controls {
+  margin: 6px 0 0;
+  color: #d6e7dc;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.controls.small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 5px;
+  border: 1px solid rgba(234, 246, 239, 0.28);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #eaf6ef;
+  font: 600 11px/1.4 ui-monospace, Menlo, monospace;
+  text-align: center;
+}
+
 #error {
   color: #ffd0c4;
   white-space: pre-wrap;
@@ -79,4 +192,64 @@ body {
   max-width: calc(100% - 28px);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+#touch {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 54px;
+  display: none;
+  justify-content: space-between;
+  gap: 14px;
+  pointer-events: none;
+}
+
+#title:not([hidden]) ~ #touch {
+  display: none !important;
+}
+
+.touch-pad {
+  display: flex;
+  gap: 10px;
+  pointer-events: none;
+}
+
+#touch button {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  min-width: 58px;
+  height: 58px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 212, 90, 0.28);
+  border-radius: 50%;
+  background: rgba(6, 16, 11, 0.52);
+  color: #eaf6ef;
+  font: 700 13px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(6px);
+}
+
+#touch button:active {
+  background: rgba(255, 212, 90, 0.3);
+  border-color: #ffd45a;
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  #touch {
+    display: flex;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    gap: 8px;
+  }
+  .touch-pad { gap: 6px; }
+  #touch button {
+    min-width: 44px;
+    height: 44px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  #hint { display: none; }
 }

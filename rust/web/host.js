@@ -7,6 +7,7 @@
 const W = 1280;
 const H = 720;
 const STEP_MS = 1000 / 60;
+const COARSE = window.matchMedia('(pointer: coarse)').matches;
 
 const WORLDS = [
   {
@@ -110,10 +111,12 @@ const ctx = canvas.getContext('2d', { alpha: false });
 const loadingEl = document.getElementById('loading');
 const errorEl = document.getElementById('error');
 const hintEl = document.getElementById('hint');
+const titleEl = document.getElementById('title');
 
 let guest = null;
 let image = null;
 let running = false;
+let started = false;
 let worldLoading = true;
 let currentWorld = 0;
 let last = 0;
@@ -185,6 +188,7 @@ function playSounds(mask) {
   if (mask & 32) { sequence([[880, 0.05], [660, 0.05], [440, 0.08]], 'sawtooth'); soundEvents += 1; }
   if (mask & 64) { sequence([[1200, 0.05], [1500, 0.06], [1800, 0.08]], 'sine'); soundEvents += 1; }
   if (mask & 128) { sequence([[110, 0.08], [70, 0.12]], 'triangle', 0.3); soundEvents += 1; }
+  if (mask & 256) { sequence([[300, 0.06], [520, 0.08], [760, 0.1]], 'triangle'); soundEvents += 1; }
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +243,35 @@ async function loadSprite(exports, spec) {
   }
 }
 
+async function loadFontAtlas(exports) {
+  const cellW = 24;
+  const cellH = 32;
+  const cols = 12;
+  const rows = 8;
+  const atlas = document.createElement('canvas');
+  atlas.width = cols * cellW;
+  atlas.height = rows * cellH;
+  const actx = atlas.getContext('2d', { willReadFrequently: true });
+  actx.clearRect(0, 0, atlas.width, atlas.height);
+  actx.fillStyle = '#ffffff';
+  actx.textBaseline = 'top';
+  actx.textAlign = 'left';
+  actx.font = 'bold 20px ui-monospace, Menlo, monospace';
+  for (let code = 32; code <= 127; code++) {
+    const index = code - 32;
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    actx.fillText(String.fromCharCode(code), col * cellW + 1, row * cellH + 2);
+  }
+  const pixels = actx.getImageData(0, 0, atlas.width, atlas.height).data;
+  const staging = exports.app_sprite_staging_ptr();
+  const heap = new Uint8Array(exports.memory.buffer);
+  heap.set(pixels, staging);
+  if (!exports.app_sprite_commit(17, atlas.width, atlas.height)) {
+    throw new Error('guest rejected font atlas');
+  }
+}
+
 async function setWorld(index) {
   if (!guest || worldLoading || index === currentWorld) return;
   worldLoading = true;
@@ -278,9 +311,52 @@ function resetRun() {
   setHudMessage('RUN RESET');
 }
 
+async function nextWorld() {
+  if (!guest || worldLoading) return;
+  const next = (currentWorld + 1) % WORLDS.length;
+  guest.exports.app_reset(0xC0FFEE);
+  await setWorld(next);
+  guest.exports.app_set_world(next);
+  last = performance.now();
+  accumulator = 0;
+  setHudMessage(`${WORLDS[next].name} READY`, 900);
+}
+
+async function startGame(index) {
+  if (!guest || worldLoading || started) return;
+  ensureAudio();
+  if (index !== currentWorld) {
+    await setWorld(index);
+  }
+  started = true;
+  titleEl.hidden = true;
+  hintEl.hidden = false;
+  last = performance.now();
+  accumulator = 0;
+  canvas.focus();
+}
+
+for (const button of titleEl.querySelectorAll('button[data-world]')) {
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    startGame(Number(button.dataset.world));
+  });
+}
+titleEl.addEventListener('click', () => startGame(currentWorld));
+
 window.addEventListener('keydown', (event) => {
   ensureAudio();
   const key = event.key.toLowerCase();
+  if (!started) {
+    if (key === 'enter') {
+      event.preventDefault();
+      startGame(currentWorld);
+    } else if (['1', '2', '3', '4'].includes(key)) {
+      event.preventDefault();
+      startGame(Number(key) - 1);
+    }
+    return;
+  }
   if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) {
     event.preventDefault();
   }
@@ -300,6 +376,10 @@ window.addEventListener('keydown', (event) => {
   }
   if (key === 'control') pressed.fire = true;
   if (key === 'r' && !event.repeat) resetRun();
+  if (key === 'enter' && !event.repeat && guest.exports.app_complete()) {
+    event.preventDefault();
+    nextWorld();
+  }
   if (key === 'm' && !event.repeat) {
     muted = !muted;
     if (muted && audioCtx) audioCtx.suspend().catch(() => {});
@@ -324,6 +404,40 @@ window.addEventListener('blur', () => {
   held.left = held.right = held.jump = held.down = held.up = false;
 });
 
+function touchAction(action, down) {
+  if (!started) return;
+  ensureAudio();
+  if (action === 'left') held.left = down;
+  if (action === 'right') held.right = down;
+  if (action === 'jump') {
+    if (down && !held.jump) pressed.jump = true;
+    held.jump = down;
+  }
+  if (down && action === 'pound') pressed.down = true;
+  if (down && action === 'rain') pressed.up = true;
+  if (down && action === 'fire') pressed.fire = true;
+}
+
+for (const button of document.querySelectorAll('#touch button')) {
+  const action = button.dataset.action;
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    try {
+      button.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // Synthetic events may not have an active pointer capture target.
+    }
+    touchAction(action, true);
+  });
+  const release = (event) => {
+    event.preventDefault();
+    touchAction(action, false);
+  };
+  button.addEventListener('pointerup', release);
+  button.addEventListener('pointercancel', release);
+  button.addEventListener('lostpointercapture', release);
+}
+
 window.addEventListener('pointerdown', () => {
   ensureAudio();
   canvas.focus();
@@ -342,36 +456,19 @@ function blit() {
 
 function drawHud() {
   const exports = guest.exports;
-  const score = exports.app_score();
-  const lives = exports.app_lives();
-  const complete = exports.app_complete() !== 0;
-  const packed = exports.app_charges() >>> 0;
-  const charges = [packed & 0xff, (packed >>> 8) & 0xff, (packed >>> 16) & 0xff, (packed >>> 24) & 0xff];
+  const area = exports.app_area();
 
   ctx.save();
   ctx.textBaseline = 'top';
-  ctx.fillStyle = 'rgba(8, 20, 14, 0.72)';
-  ctx.fillRect(14, 12, 620, 64);
-  ctx.fillStyle = '#eaf6ef';
-  ctx.font = 'bold 22px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText(`SPORES ${score}    LIVES ${lives}    ${WORLDS[currentWorld].name} 1`, 28, 20);
-  ctx.fillStyle = '#b8d8c6';
-  ctx.font = '15px ui-monospace, Menlo, monospace';
-  ctx.fillText(`E${charges[0]}  W${charges[1]}  A${charges[2]}  F${charges[3]}    ↓ pound  ↑ rain  Ctrl fire`, 28, 48);
-
-  ctx.fillStyle = 'rgba(255, 212, 90, 0.92)';
-  ctx.font = 'bold 14px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'right';
-  ctx.fillText('RUST · WASM · HOST-FED SPRITES', W - 24, 22);
-  ctx.textAlign = 'left';
-
-  ctx.fillStyle = 'rgba(5, 12, 9, 0.74)';
-  ctx.fillRect(14, H - 78, 430, 60);
-  ctx.fillStyle = '#b8d8c6';
-  ctx.font = '14px ui-monospace, Menlo, monospace';
-  ctx.fillText(`fps ${fps.toFixed(0).padStart(3, ' ')}   tick ${exports.app_ticks()}`, 28, H - 68);
-  ctx.fillText(`state ${hex(exports.app_state_hash())}   fb ${hex(frameHash)}`, 28, H - 48);
-  ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   step 60 Hz`, 28, H - 28);
+  if (!COARSE) {
+    ctx.fillStyle = 'rgba(5, 12, 9, 0.74)';
+    ctx.fillRect(14, H - 78, 430, 60);
+    ctx.fillStyle = '#b8d8c6';
+    ctx.font = '14px ui-monospace, Menlo, monospace';
+    ctx.fillText(`fps ${fps.toFixed(0).padStart(3, ' ')}   tick ${exports.app_ticks()}`, 28, H - 68);
+    ctx.fillText(`state ${hex(exports.app_state_hash())}   fb ${hex(frameHash)}`, 28, H - 48);
+    ctx.fillText(`sprites ${exports.app_sprite_count()}   world ${currentWorld}   area ${area}   step 60 Hz`, 28, H - 28);
+  }
 
   if (hudMessage && performance.now() < hudMessageUntil) {
     ctx.textAlign = 'center';
@@ -380,19 +477,6 @@ function drawHud() {
     ctx.fillStyle = '#ffd45a';
     ctx.font = 'bold 20px ui-sans-serif, system-ui, sans-serif';
     ctx.fillText(hudMessage, W / 2, 98);
-    ctx.textAlign = 'left';
-  }
-
-  if (complete) {
-    ctx.fillStyle = 'rgba(6, 12, 9, 0.62)';
-    ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd45a';
-    ctx.font = 'bold 54px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText('BALANCE RESTORED', W / 2, H / 2 - 70);
-    ctx.fillStyle = '#eaf6ef';
-    ctx.font = '22px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText(`${WORLDS[currentWorld].name} Level 1 · press R to run it again`, W / 2, H / 2 + 4);
     ctx.textAlign = 'left';
   }
   ctx.restore();
@@ -404,7 +488,7 @@ function hex(value) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!running || worldLoading) {
+  if (!started || !running || worldLoading) {
     last = now;
     return;
   }
@@ -455,6 +539,7 @@ async function boot() {
     if (!guest.exports.app_init(0xC0FFEE)) throw new Error('app_init failed');
     image = ctx.createImageData(W, H);
 
+    await loadFontAtlas(guest.exports);
     for (const spec of worldSprites(0)) {
       await loadSprite(guest.exports, spec);
     }
@@ -462,7 +547,8 @@ async function boot() {
     currentWorld = 0;
     worldLoading = false;
     loadingEl.hidden = true;
-    hintEl.hidden = false;
+    hintEl.hidden = true;
+    titleEl.hidden = false;
     running = true;
     window.__spike = {
       guest,
@@ -471,6 +557,7 @@ async function boot() {
       ctx,
       bootMs: performance.now() - bootStarted,
       setWorld,
+      startGame,
       audio: () => ({ state: audioCtx ? audioCtx.state : 'none', muted, events: soundEvents }),
     };
     console.log('spike booted', Object.keys(guest.exports));

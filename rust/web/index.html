@@ -8,10 +8,41 @@
 </head>
 <body>
   <main id="stage">
-    <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="Lumentera Earth level 1"></canvas>
-    <div id="loading">Loading Earth-1 kernel and sprites…</div>
+    <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="Lumentera four-world wasm spike"></canvas>
+    <div id="title">
+      <div class="title-card">
+        <p class="eyebrow">RUST · WASM · DETERMINISTIC KERNEL</p>
+        <h1>LUMENTERA</h1>
+        <p class="subtitle">RECLAIM THE LIGHT</p>
+        <p class="prompt">Press <kbd>Enter</kbd> or click to begin</p>
+        <div class="worlds">
+          <button data-world="0"><span>1</span> EARTH</button>
+          <button data-world="1"><span>2</span> WATER</button>
+          <button data-world="2"><span>3</span> AIR</button>
+          <button data-world="3"><span>4</span> FIRE</button>
+        </div>
+        <p class="controls">
+          Move <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> &nbsp; Jump <kbd>Space</kbd>/<kbd>W</kbd>
+          &nbsp; Pound <kbd>↓</kbd> &nbsp; Rain <kbd>↑</kbd> &nbsp; Fire <kbd>Ctrl</kbd>
+        </p>
+        <p class="controls small">1–4 switch world live &nbsp;·&nbsp; R restart &nbsp;·&nbsp; M mute</p>
+      </div>
+    </div>
+    <div id="loading">Loading the deterministic kernel and sprites…</div>
     <div id="error" hidden></div>
-    <div id="hint">A/D or ←/→ move &nbsp;·&nbsp; Space jump &nbsp;·&nbsp; ↓ pound &nbsp;·&nbsp; ↑ rain &nbsp;·&nbsp; Ctrl fire &nbsp;·&nbsp; 1–4 world &nbsp;·&nbsp; R reset &nbsp;·&nbsp; M mute</div>
+    <div id="hint">A/D or ←/→ move &nbsp;·&nbsp; Space jump &nbsp;·&nbsp; ↓ pound/pipe &nbsp;·&nbsp; ↑ rain &nbsp;·&nbsp; Ctrl fire &nbsp;·&nbsp; 1–4 world &nbsp;·&nbsp; R reset &nbsp;·&nbsp; M mute</div>
+    <div id="touch" aria-hidden="true">
+      <div class="touch-pad">
+        <button data-action="left" aria-label="Move left">←</button>
+        <button data-action="right" aria-label="Move right">→</button>
+      </div>
+      <div class="touch-pad">
+        <button data-action="pound" aria-label="Ground pound">↓</button>
+        <button data-action="jump" aria-label="Jump">JUMP</button>
+        <button data-action="rain" aria-label="Rain">RAIN</button>
+        <button data-action="fire" aria-label="Fire">FIRE</button>
+      </div>
+    </div>
   </main>
   <script type="module" src="./host.js"></script>
 </body>

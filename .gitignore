@@ -6,4 +6,5 @@ __pycache__/
 build/
 rust/target/
 rust/web/guest.wasm
+rust/web/atlas/
 tmp/**/*.zip

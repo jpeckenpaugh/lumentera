@@ -10,106 +10,11 @@ const STEP_MS = 1000 / 60;
 const COARSE = window.matchMedia('(pointer: coarse)').matches;
 
 const WORLDS = [
-  {
-    name: 'EARTH',
-    hero: {
-      idle: '../../assets/sprites/tree_hero_frames/1_idle.png',
-      run1: '../../assets/sprites/tree_hero_frames/2_run_1.png',
-      run2: '../../assets/sprites/tree_hero_frames/3_run_2.png',
-      jump: '../../assets/sprites/tree_hero_frames/4_jump.png',
-    },
-    grass: '../../assets/sprites/environment/grass_tile.png',
-    hill: '../../assets/sprites/environment/hills/hill_01.png',
-    cloud: '../../assets/sprites/environment/clouds/cloud_01.png',
-    tree: '../../assets/sprites/nature/tree_bg_01.png',
-    bush: '../../assets/sprites/nature/bush_01.png',
-    tuft: '../../assets/sprites/nature/grass_tuft_01.png',
-    goal: '../../assets/sprites/nature/tree_of_life.png',
-    refinery: '../../assets/sprites/environment/oil_refinery_goal.png',
-  },
-  {
-    name: 'WATER',
-    hero: {
-      idle: '../../assets/sprites/mushroom_hero_modern_frames/1_idle.png',
-      run1: '../../assets/sprites/mushroom_hero_modern_frames/2_run_1.png',
-      run2: '../../assets/sprites/mushroom_hero_modern_frames/3_run_2.png',
-      jump: '../../assets/sprites/mushroom_hero_modern_frames/4_jump.png',
-    },
-    grass: '../../assets/sprites/environment/water/grass_strip.png',
-    hill: '../../assets/sprites/environment/water/hills/hill_01.png',
-    cloud: '../../assets/sprites/environment/water/clouds/cloud_01.png',
-    tree: '../../assets/sprites/nature/water/tree_bg_01.png',
-    bush: '../../assets/sprites/nature/water/bush_01.png',
-    tuft: '../../assets/sprites/nature/water/grass_tuft_01.png',
-    goal: '../../assets/sprites/nature/water/tree_of_life.png',
-    refinery: '../../assets/sprites/environment/water/oil_refinery_goal.png',
-  },
-  {
-    name: 'AIR',
-    hero: {
-      idle: '../../assets/sprites/winged_turtle_modern_frames/1_idle.png',
-      run1: '../../assets/sprites/winged_turtle_modern_frames/2_run_1.png',
-      run2: '../../assets/sprites/winged_turtle_modern_frames/3_run_2.png',
-      jump: '../../assets/sprites/winged_turtle_modern_frames/4_jump_flap.png',
-    },
-    grass: '../../assets/sprites/environment/air/grass_strip.png',
-    hill: '../../assets/sprites/environment/air/hills/hill_01.png',
-    cloud: '../../assets/sprites/environment/air/clouds/cloud_01.png',
-    tree: '../../assets/sprites/nature/air/tree_bg_01.png',
-    bush: '../../assets/sprites/nature/air/bush_01.png',
-    tuft: '../../assets/sprites/nature/air/grass_tuft_01.png',
-    goal: '../../assets/sprites/nature/air/tree_of_life.png',
-    refinery: '../../assets/sprites/environment/air/oil_refinery_goal.png',
-  },
-  {
-    name: 'FIRE',
-    hero: {
-      idle: '../../assets/sprites/wolf_hero_frames/1_idle.png',
-      run1: '../../assets/sprites/wolf_hero_frames/2_run_1.png',
-      run2: '../../assets/sprites/wolf_hero_frames/3_run_2.png',
-      jump: '../../assets/sprites/wolf_hero_frames/4_jump.png',
-    },
-    grass: '../../assets/sprites/environment/fire/grass_strip.png',
-    hill: '../../assets/sprites/environment/fire/hills/hill_01.png',
-    cloud: '../../assets/sprites/environment/fire/clouds/cloud_01.png',
-    tree: '../../assets/sprites/nature/fire/tree_bg_01.png',
-    bush: '../../assets/sprites/nature/fire/bush_01.png',
-    tuft: '../../assets/sprites/nature/fire/grass_tuft_01.png',
-    goal: '../../assets/sprites/nature/fire/tree_of_life.png',
-    refinery: '../../assets/sprites/environment/fire/oil_refinery_goal.png',
-  },
+  { name: 'EARTH' },
+  { name: 'WATER' },
+  { name: 'AIR' },
+  { name: 'FIRE' },
 ];
-
-const ENEMY = [
-  '../../assets/sprites/extractor_worker/1_walk.png',
-  '../../assets/sprites/extractor_worker/2_walk.png',
-  '../../assets/sprites/extractor_worker/3_walk.png',
-];
-const DEAD = '../../assets/sprites/restoration/dead_mushroom.png';
-const BABY = '../../assets/sprites/restoration/baby_mushroom.png';
-
-function worldSprites(world) {
-  const theme = WORLDS[world];
-  return [
-    { slot: 0, url: theme.hero.idle, w: 160, h: 160, fit: 'contain-bottom' },
-    { slot: 1, url: theme.hero.run1, w: 160, h: 160, fit: 'contain-bottom' },
-    { slot: 2, url: theme.hero.run2, w: 160, h: 160, fit: 'contain-bottom' },
-    { slot: 3, url: theme.hero.jump, w: 160, h: 160, fit: 'contain-bottom' },
-    { slot: 4, url: ENEMY[0], w: 72, h: 72, fit: 'stretch' },
-    { slot: 5, url: ENEMY[1], w: 72, h: 72, fit: 'stretch' },
-    { slot: 6, url: ENEMY[2], w: 72, h: 72, fit: 'stretch' },
-    { slot: 7, url: DEAD, w: 58, h: 34, fit: 'stretch' },
-    { slot: 8, url: BABY, w: 54, h: 48, fit: 'stretch' },
-    { slot: 10, url: theme.goal, w: 270, h: 360, fit: 'cover' },
-    { slot: 11, url: theme.grass, w: 550, h: 101, fit: 'cover-top' },
-    { slot: 12, url: theme.hill, w: 512, h: 320, fit: 'cover' },
-    { slot: 13, url: theme.cloud, w: 384, h: 192, fit: 'cover' },
-    { slot: 14, url: theme.tree, w: 84, h: 180, fit: 'cover' },
-    { slot: 15, url: theme.bush, w: 145, h: 118, fit: 'cover' },
-    { slot: 16, url: theme.tuft, w: 102, h: 48, fit: 'cover' },
-    { slot: 18, url: theme.refinery, w: 270, h: 360, fit: 'cover' },
-  ];
-}
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -121,6 +26,7 @@ const pauseEl = document.getElementById('pause');
 
 let guest = null;
 let image = null;
+let atlasIndex = null;
 let running = false;
 let started = false;
 let worldLoading = true;
@@ -246,51 +152,42 @@ function playSounds(mask) {
 // Asset staging
 // ---------------------------------------------------------------------------
 
-const spriteCache = new Map();
+const atlasCache = new Map();
 
-async function loadSprite(exports, spec) {
-  const key = `${spec.url}|${spec.w}x${spec.h}|${spec.fit}`;
-  let pixels = spriteCache.get(key);
-  if (!pixels) {
-    const response = await fetch(spec.url, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`${spec.url} -> HTTP ${response.status}`);
+async function loadAtlasWorld(index) {
+  const info = atlasIndex.worlds[index];
+  let decoded = atlasCache.get(info.image);
+  if (!decoded) {
+    const response = await fetch(`./atlas/${info.image}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`atlas/${info.image} -> HTTP ${response.status}`);
     const bitmap = await createImageBitmap(await response.blob());
-
     const work = document.createElement('canvas');
-    work.width = spec.w;
-    work.height = spec.h;
+    work.width = info.width;
+    work.height = info.height;
     const wctx = work.getContext('2d', { willReadFrequently: true });
-    wctx.imageSmoothingEnabled = true;
-    wctx.imageSmoothingQuality = 'high';
-    wctx.clearRect(0, 0, spec.w, spec.h);
-
-    const bw = bitmap.width;
-    const bh = bitmap.height;
-    if (spec.fit === 'contain-bottom') {
-      const scale = Math.min(spec.w / bw, spec.h / bh);
-      const dw = Math.max(1, Math.round(bw * scale));
-      const dh = Math.max(1, Math.round(bh * scale));
-      wctx.drawImage(bitmap, Math.round((spec.w - dw) / 2), spec.h - dh, dw, dh);
-    } else if (spec.fit === 'cover' || spec.fit === 'cover-top') {
-      const scale = Math.max(spec.w / bw, spec.h / bh);
-      const dw = Math.max(1, Math.round(bw * scale));
-      const dh = Math.max(1, Math.round(bh * scale));
-      const dx = Math.round((spec.w - dw) / 2);
-      const dy = spec.fit === 'cover-top' ? 0 : Math.round((spec.h - dh) / 2);
-      wctx.drawImage(bitmap, dx, dy, dw, dh);
-    } else {
-      wctx.drawImage(bitmap, 0, 0, spec.w, spec.h);
-    }
+    wctx.drawImage(bitmap, 0, 0);
     bitmap.close?.();
-    pixels = wctx.getImageData(0, 0, spec.w, spec.h).data;
-    spriteCache.set(key, pixels);
+    decoded = {
+      width: info.width,
+      height: info.height,
+      data: wctx.getImageData(0, 0, info.width, info.height).data,
+    };
+    atlasCache.set(info.image, decoded);
   }
 
-  const staging = exports.app_sprite_staging_ptr();
-  const heap = new Uint8Array(exports.memory.buffer);
-  heap.set(pixels, staging);
-  if (!exports.app_sprite_commit(spec.slot, spec.w, spec.h)) {
-    throw new Error(`guest rejected sprite slot ${spec.slot}`);
+  for (const [slotKey, rect] of Object.entries(info.slots)) {
+    const [sx, sy, w, h] = rect;
+    const pixels = new Uint8ClampedArray(w * h * 4);
+    for (let row = 0; row < h; row++) {
+      const src = ((sy + row) * decoded.width + sx) * 4;
+      pixels.set(decoded.data.subarray(src, src + w * 4), row * w * 4);
+    }
+    const staging = guest.exports.app_sprite_staging_ptr();
+    const heap = new Uint8Array(guest.exports.memory.buffer);
+    heap.set(pixels, staging);
+    if (!guest.exports.app_sprite_commit(Number(slotKey), w, h)) {
+      throw new Error(`guest rejected sprite slot ${slotKey}`);
+    }
   }
 }
 
@@ -329,9 +226,7 @@ async function setWorld(index) {
   loadingEl.hidden = false;
   loadingEl.textContent = `Loading ${WORLDS[index].name}…`;
   try {
-    for (const spec of worldSprites(index)) {
-      await loadSprite(guest.exports, spec);
-    }
+    await loadAtlasWorld(index);
     guest.exports.app_set_world(index);
     currentWorld = index;
     setHudMessage(`${WORLDS[index].name} READY`, 900);
@@ -707,10 +602,12 @@ async function boot() {
     if (!guest.exports.app_init(0xC0FFEE)) throw new Error('app_init failed');
     image = ctx.createImageData(W, H);
 
+    const indexResponse = await fetch('./atlas/index.json', { cache: 'no-store' });
+    if (!indexResponse.ok) throw new Error(`atlas/index.json -> HTTP ${indexResponse.status}`);
+    atlasIndex = await indexResponse.json();
+
     await loadFontAtlas(guest.exports);
-    for (const spec of worldSprites(0)) {
-      await loadSprite(guest.exports, spec);
-    }
+    await loadAtlasWorld(0);
     guest.exports.app_set_world(0);
     currentWorld = 0;
     worldLoading = false;

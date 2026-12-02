@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,6 +21,11 @@ def main() -> None:
     subprocess.run(
         ["cargo", "build", "--release", "--target", "wasm32-unknown-unknown"],
         cwd=RUST,
+        check=True,
+    )
+    subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "pack_rust_atlas.py")],
+        cwd=ROOT,
         check=True,
     )
     OUT.parent.mkdir(parents=True, exist_ok=True)

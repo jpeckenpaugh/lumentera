@@ -13,7 +13,7 @@ A deterministic browser build of the Lumentera prototype, built to test the
 ## Run
 
 ```bash
-python3 tools/build_rust.py
+python3 tools/build_rust.py   # cargo build + pack the per-world atlases
 python3 tools/serve_rust.py
 # open http://localhost:9001/rust/web/
 ```
@@ -65,10 +65,9 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 
 ## What is host-owned
 
-- PNG fetch → `createImageBitmap` → canvas pre-scale → RGBA staging, with a
-  decoded-pixel cache shared across world switches.
-- Sixteen named world slots; heroes use contain-bottom sizing, environment and
-  goal art use cover cropping, enemies/restoration use stretch.
+- **Per-world atlas pipeline**: `tools/pack_rust_atlas.py` pre-scales and packs
+  each world into one PNG + rect manifest. The host fetches one atlas, decodes it
+  once, slices the named rects, and feeds RGBA into guest sprite slots.
 - A host-rendered **TTF glyph bitmap atlas** (slot 17) fed into the guest. The
   guest draws the gameplay HUD and the completion banner from that atlas.
 - WebAudio synthesis for all cues, mute, and gesture unlock.
@@ -86,7 +85,8 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 | Metric | Value |
 |---|---|
 | `guest.wasm` | **45.7 KiB** |
-| Per-world PNG payload | **~2.2 MiB** (17 world sprites + font atlas + refinery) |
+| Per-world atlas | **~0.8–1.1 MiB** (17 sprites, one fetch/decode) |
+| All four atlases | **~3.96 MiB** total |
 | Boot to playable (headless Chromium) | **~170 ms** |
 | Frame rate | **60 fps** |
 | Determinism | identical state/frame hashes across two 1200-tick replays with abilities |
@@ -101,7 +101,10 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 - Music, split view, autopilot, public deployment.
 - Exact Pygame physics parity; the kernel targets the same feel and collision
   rectangles, not bit-identical pixels.
-- A general texture registry/atlas; the spike still uses a fixed slot table.
+- A fully dynamic texture registry; the spike still uses fixed slot IDs behind a
+  per-world atlas.
+- Python↔Rust trace parity (the browser record/replay path already validates
+  determinism within the Rust build).
 
 ## Next
 

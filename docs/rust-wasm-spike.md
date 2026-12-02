@@ -27,10 +27,15 @@ Controls:
 - `Ctrl` launch a fireball (Fire)
 - `1`–`4` switch world/hero theme live
 - `R` restart, `M` mute
+- `Esc` pause
 - Touch buttons appear on coarse pointers / narrow screens
+- Gamepad: left stick / D-pad, A jump, B or D-pad down pound, Y or D-pad up rain, X fire
 
 There is a surface pipe past the gap. Jump onto it, press `↓`, and the guest
 transitions into the underground room. Walk into the right-wall pipe to return.
+
+At the far right, the refinery sinks and the Tree of Life emerges when you
+restore the level.
 
 ## Guest ABI
 
@@ -64,15 +69,16 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
   guest draws the gameplay HUD and the completion banner from that atlas.
 - WebAudio synthesis for all cues, mute, and gesture unlock.
 - Fixed 60 Hz accumulator; the guest never reads a wall clock.
-- Title screen with direct world start, live theme swaps, and a dev telemetry
-  strip (fps/hashes).
+- Title screen with direct world start, live theme swaps, pause overlay, and a
+  dev telemetry strip (fps/hashes).
+- Keyboard, gamepad, and touch input normalization.
 
 ## Measured on this machine
 
 | Metric | Value |
 |---|---|
-| `guest.wasm` | **40.3 KiB** |
-| Per-world PNG payload | **~2.2 MiB** (16 world sprites + font atlas) |
+| `guest.wasm` | **40.5 KiB** |
+| Per-world PNG payload | **~2.2 MiB** (17 world sprites + font atlas + refinery) |
 | Boot to playable (headless Chromium) | **~170 ms** |
 | Frame rate | **60 fps** |
 | Determinism | identical state/frame hashes across two 1200-tick replays with abilities |

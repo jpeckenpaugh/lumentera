@@ -25,6 +25,7 @@ const WORLDS = [
     bush: '../../assets/sprites/nature/bush_01.png',
     tuft: '../../assets/sprites/nature/grass_tuft_01.png',
     goal: '../../assets/sprites/nature/tree_of_life.png',
+    refinery: '../../assets/sprites/environment/oil_refinery_goal.png',
   },
   {
     name: 'WATER',
@@ -41,6 +42,7 @@ const WORLDS = [
     bush: '../../assets/sprites/nature/water/bush_01.png',
     tuft: '../../assets/sprites/nature/water/grass_tuft_01.png',
     goal: '../../assets/sprites/nature/water/tree_of_life.png',
+    refinery: '../../assets/sprites/environment/water/oil_refinery_goal.png',
   },
   {
     name: 'AIR',
@@ -57,6 +59,7 @@ const WORLDS = [
     bush: '../../assets/sprites/nature/air/bush_01.png',
     tuft: '../../assets/sprites/nature/air/grass_tuft_01.png',
     goal: '../../assets/sprites/nature/air/tree_of_life.png',
+    refinery: '../../assets/sprites/environment/air/oil_refinery_goal.png',
   },
   {
     name: 'FIRE',
@@ -73,6 +76,7 @@ const WORLDS = [
     bush: '../../assets/sprites/nature/fire/bush_01.png',
     tuft: '../../assets/sprites/nature/fire/grass_tuft_01.png',
     goal: '../../assets/sprites/nature/fire/tree_of_life.png',
+    refinery: '../../assets/sprites/environment/fire/oil_refinery_goal.png',
   },
 ];
 
@@ -103,6 +107,7 @@ function worldSprites(world) {
     { slot: 14, url: theme.tree, w: 84, h: 180, fit: 'cover' },
     { slot: 15, url: theme.bush, w: 145, h: 118, fit: 'cover' },
     { slot: 16, url: theme.tuft, w: 102, h: 48, fit: 'cover' },
+    { slot: 18, url: theme.refinery, w: 270, h: 360, fit: 'cover' },
   ];
 }
 
@@ -112,12 +117,14 @@ const loadingEl = document.getElementById('loading');
 const errorEl = document.getElementById('error');
 const hintEl = document.getElementById('hint');
 const titleEl = document.getElementById('title');
+const pauseEl = document.getElementById('pause');
 
 let guest = null;
 let image = null;
 let running = false;
 let started = false;
 let worldLoading = true;
+let paused = false;
 let currentWorld = 0;
 let last = 0;
 let accumulator = 0;
@@ -132,6 +139,41 @@ let bootStarted = performance.now();
 
 const held = { left: false, right: false, jump: false, down: false, up: false };
 const pressed = { jump: false, down: false, up: false, fire: false };
+const padHeld = { left: false, right: false, jump: false };
+const padPrev = { jump: false, pound: false, rain: false, fire: false };
+
+function pollGamepad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let pad = null;
+  for (const candidate of pads) {
+    if (candidate && candidate.connected) {
+      pad = candidate;
+      break;
+    }
+  }
+  if (!pad) {
+    padHeld.left = padHeld.right = padHeld.jump = false;
+    padPrev.jump = padPrev.pound = padPrev.rain = padPrev.fire = false;
+    return;
+  }
+  const axis = pad.axes[0] ?? 0;
+  const button = (index) => Boolean(pad.buttons[index] && pad.buttons[index].pressed);
+  const jump = button(0);
+  const pound = button(1) || button(13);
+  const rain = button(3) || button(12);
+  const fire = button(2);
+  padHeld.left = axis < -0.35 || button(14);
+  padHeld.right = axis > 0.35 || button(15);
+  padHeld.jump = jump;
+  if (jump && !padPrev.jump) pressed.jump = true;
+  if (pound && !padPrev.pound) pressed.down = true;
+  if (rain && !padPrev.rain) pressed.up = true;
+  if (fire && !padPrev.fire) pressed.fire = true;
+  padPrev.jump = jump;
+  padPrev.pound = pound;
+  padPrev.rain = rain;
+  padPrev.fire = fire;
+}
 
 // ---------------------------------------------------------------------------
 // Audio
@@ -329,6 +371,8 @@ async function startGame(index) {
     await setWorld(index);
   }
   started = true;
+  paused = false;
+  pauseEl.hidden = true;
   titleEl.hidden = true;
   hintEl.hidden = false;
   last = performance.now();
@@ -359,6 +403,16 @@ window.addEventListener('keydown', (event) => {
   }
   if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) {
     event.preventDefault();
+  }
+  if (key === 'escape' && !event.repeat) {
+    event.preventDefault();
+    paused = !paused;
+    pauseEl.hidden = !paused;
+    if (!paused) {
+      last = performance.now();
+      accumulator = 0;
+    }
+    return;
   }
   if (key === 'a' || key === 'arrowleft') held.left = true;
   if (key === 'd' || key === 'arrowright') held.right = true;
@@ -492,14 +546,19 @@ function frame(now) {
     last = now;
     return;
   }
+  if (paused) {
+    last = now;
+    return;
+  }
+  pollGamepad();
   accumulator += Math.min(now - last, 200);
   last = now;
 
   while (accumulator >= STEP_MS) {
     const mask =
-      (held.left ? 1 : 0) |
-      (held.right ? 2 : 0) |
-      (held.jump ? 4 : 0) |
+      (held.left || padHeld.left ? 1 : 0) |
+      (held.right || padHeld.right ? 2 : 0) |
+      (held.jump || padHeld.jump ? 4 : 0) |
       (pressed.jump ? 8 : 0) |
       (pressed.down ? 16 : 0) |
       (pressed.up ? 32 : 0) |

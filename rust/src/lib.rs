@@ -55,6 +55,7 @@ const S_TREE_BG: usize = 14;
 const S_BUSH: usize = 15;
 const S_TUFT: usize = 16;
 const S_FONT: usize = 17;
+const S_REFINERY: usize = 18;
 const FONT_COLS: i32 = 12;
 const FONT_CELL_W: i32 = 24;
 const FONT_CELL_H: i32 = 32;
@@ -103,6 +104,7 @@ const UNDER_SPAWN_X: f32 = 175.0;
 const WALL_PIPE_X: f32 = 1150.0;
 const WALL_PIPE_W: f32 = 60.0;
 const TRANSITION_FRAMES: i32 = 30;
+const RESTORE_FRAMES: i32 = 120;
 const UNDER_PLATFORMS: [(f32, f32, f32, f32); 2] = [
     (300.0, 470.0, 200.0, 24.0),
     (820.0, 360.0, 220.0, 24.0),
@@ -263,6 +265,7 @@ struct Game {
     lives: i32,
     ticks: u32,
     complete: bool,
+    restore_timer: i32,
     camera: f32,
     shake: i32,
     sounds: u32,
@@ -287,6 +290,7 @@ impl Game {
             lives: 5,
             ticks: 0,
             complete: false,
+            restore_timer: 0,
             camera: 0.0,
             shake: 0,
             sounds: 0,
@@ -307,6 +311,9 @@ impl Game {
             self.shake -= 1;
         }
         if self.complete {
+            if self.restore_timer > 0 {
+                self.restore_timer -= 1;
+            }
             return 0;
         }
         if self.transition > 0 {
@@ -602,6 +609,7 @@ impl Game {
             let goal = Rect::new(GOAL_X, GOAL_Y, GOAL_W, GOAL_H);
             if !self.complete && self.player.rect().intersects(&goal) {
                 self.complete = true;
+                self.restore_timer = RESTORE_FRAMES;
                 self.sounds |= SND_COMPLETE;
             }
         }
@@ -762,6 +770,7 @@ impl Game {
         mix(self.score);
         mix(self.lives as u32);
         mix(self.complete as u32);
+        mix(self.restore_timer as u32);
         mix(self.camera.to_bits());
         for charge in self.charges {
             mix(charge as u32);
@@ -1039,7 +1048,7 @@ fn render(g: &mut Game) {
         draw_ground(camera);
         draw_platforms(camera);
         draw_pipe(g, camera);
-        draw_goal(camera);
+        draw_goal(g, camera);
         draw_mushrooms(g, camera);
         draw_enemies(g, camera);
         draw_rain(g, camera);
@@ -1321,8 +1330,27 @@ fn draw_platforms(camera: f32) {
     }
 }
 
-fn draw_goal(camera: f32) {
-    blit(S_GOAL, (GOAL_X - camera) as i32, GOAL_Y as i32, false, 255);
+fn draw_goal(g: &Game, camera: f32) {
+    let x = (GOAL_X - camera) as i32;
+    let y = GOAL_Y as i32;
+    let progress = if g.complete {
+        1.0 - g.restore_timer as f32 / RESTORE_FRAMES as f32
+    } else {
+        0.0
+    };
+    let refinery_alpha = if g.complete {
+        ((1.0 - progress) * 255.0) as u32
+    } else {
+        255
+    };
+    let tree_alpha = (progress * 255.0) as u32;
+    let sink = (progress * 90.0) as i32;
+    if refinery_alpha > 0 {
+        blit(S_REFINERY, x, y + sink, false, refinery_alpha);
+    }
+    if tree_alpha > 0 {
+        blit(S_GOAL, x, y, false, tree_alpha);
+    }
 }
 
 fn draw_mushrooms(g: &Game, camera: f32) {

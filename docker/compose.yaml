@@ -1,0 +1,9 @@
+services:
+  lumentera:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "9001:9001"
+    volumes:
+      - ../config:/app/config:ro

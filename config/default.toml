@@ -1,0 +1,11 @@
+[game]
+title = "Lumentera: Reclaim the Light"
+fps = 60
+width = 1280
+height = 720
+invincible = false
+muted = false
+
+[web]
+host = "0.0.0.0"
+port = 9001

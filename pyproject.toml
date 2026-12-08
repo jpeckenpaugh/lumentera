@@ -1,0 +1,17 @@
+[project]
+name = "lumentera"
+version = "0.1.0"
+description = "Lumentera: Reclaim the Light — elemental restoration platformer prototype"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pygame-ce==2.5.7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

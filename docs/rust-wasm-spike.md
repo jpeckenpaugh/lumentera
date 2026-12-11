@@ -128,6 +128,41 @@ Sound bits: `1` jump, `2` spore, `4` enemy, `8` complete, `16` hurt,
 | Pipe transition | 30-tick fade, guest-owned area switch, deterministic |
 | Tier progression | 3 tiers; more/faster enemies in tiers 2–3 |
 
+## INDEX control API
+
+The host exposes a small, honest control surface for INDEX/compositor demos:
+
+```js
+window.lumentera = {
+  version: 1,
+  control: {
+    getState(),   // plain-object snapshot: world/stage/area/score/lives/ticks/player/demo
+    startDemo(),  // starts a deterministic scripted run (hold right, jump, abilities)
+    stopDemo(),   // stops the demo; returns whether it was running
+    restart(),    // resets the current world/stage, leaves the demo stopped
+  },
+};
+```
+
+`startDemo()` waits for the kernel to boot, then resets the current world/stage
+and injects a fixed input pattern directly into the fixed-step tick loop. Any
+real keyboard, pointer, or touch input stops the demo (`demoStopReason ===
+"user-input"`). The loop also stops the demo on stage completion.
+
+Events are dispatched on `window` as `CustomEvent("lumentera:event")` with
+`detail = { v: 1, type, ...state }`:
+
+| type | meaning |
+|---|---|
+| `score` | score changed (`score`, `delta`) |
+| `lose` | life lost (`reason: "life-lost"` or `"lives-exhausted"`) |
+| `gameover` | all lives exhausted |
+| `win` | stage goal reached |
+| `state` | world/stage/area change, demo start/stop |
+
+`window.__spike` remains available for low-level tracing/replay work and now
+also exposes `control`.
+
 ## Deliberately out of scope
 
 - Full story/options/level-select menus (the host has a start screen only).

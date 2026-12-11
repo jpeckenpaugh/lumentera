@@ -57,6 +57,10 @@ let replayIndex = 0;
 let replayMessage = '';
 let replayMessageUntil = 0;
 let lastReplayResult = null;
+let demoEnabled = false;
+let demoTick = 0;
+let demoStopReason = '';
+let eventState = null;
 
 const held = { left: false, right: false, jump: false, down: false, up: false };
 const pressed = { jump: false, down: false, up: false, fire: false };
@@ -261,6 +265,178 @@ function setReplayMessage(text, ms = 1500) {
   replayMessageUntil = performance.now() + ms;
 }
 
+// ---------------------------------------------------------------------------
+// INDEX control surface (window.lumentera)
+// ---------------------------------------------------------------------------
+
+function snapshot() {
+  if (!guest) {
+    return { v: 1, booting: true, running: false, started: false, demo: false };
+  }
+  const e = guest.exports;
+  const state = {
+    v: 1,
+    booting: false,
+    running,
+    started,
+    paused,
+    campaignComplete,
+    world: currentWorld,
+    worldName: WORLDS[currentWorld].name,
+    stage: currentStage,
+    area: e.app_area(),
+    score: e.app_score() | 0,
+    lives: e.app_lives() | 0,
+    complete: !!e.app_complete(),
+    ticks: e.app_ticks() >>> 0,
+    stateHash: e.app_state_hash() >>> 0,
+    player: { x: e.app_player_x() | 0, y: e.app_player_y() | 0 },
+    charges: e.app_charges() >>> 0,
+    demo: demoEnabled,
+    demoStopReason,
+    recording,
+    replaying: !!replayInputs,
+  };
+  return state;
+}
+
+function emitEvent(type, detail = {}) {
+  try {
+    window.dispatchEvent(new CustomEvent('lumentera:event', {
+      detail: { v: 1, type, ...detail },
+    }));
+  } catch (_error) {
+    // Events are best-effort; never let telemetry break the game.
+  }
+}
+
+function checkEvents() {
+  if (!guest) return;
+  const current = snapshot();
+  if (eventState) {
+    const previous = eventState;
+    if (current.score !== previous.score) {
+      emitEvent('score', {
+        score: current.score,
+        delta: current.score - previous.score,
+        world: current.world,
+        stage: current.stage,
+      });
+    }
+    if (current.complete && !previous.complete) {
+      emitEvent('win', { ...current, reason: 'stage-complete' });
+      if (demoEnabled) stopDemo('win');
+    }
+    if (current.lives < previous.lives) {
+      const exhausted = previous.lives <= 1;
+      emitEvent('lose', {
+        ...current,
+        reason: exhausted ? 'lives-exhausted' : 'life-lost',
+      });
+      if (exhausted) emitEvent('gameover', { ...current, reason: 'lives-exhausted' });
+      if (exhausted && demoEnabled) stopDemo('gameover');
+    }
+    if (current.world !== previous.world
+        || current.stage !== previous.stage
+        || current.area !== previous.area) {
+      emitEvent('state', current);
+    }
+  }
+  eventState = current;
+}
+
+// Deterministic scripted input for the demo: hold right, jump on a cadence,
+// and periodically fire the elemental abilities.
+function demoMask() {
+  const t = demoTick++;
+  let mask = 2; // hold right
+  if (t % 48 === 0) mask |= 8; // jump press
+  if (t % 48 < 8) mask |= 4; // jump held for the arc
+  if (t % 150 === 0) mask |= 64; // fire
+  if (t % 210 === 60) mask |= 32; // rain
+  if (t % 180 === 120) mask |= 16; // pound
+  return mask;
+}
+
+function stopDemo(reason = 'api') {
+  const wasActive = demoEnabled;
+  demoEnabled = false;
+  demoStopReason = reason;
+  held.left = held.right = held.jump = held.down = held.up = false;
+  for (const key of Object.keys(pressed)) pressed[key] = false;
+  if (wasActive) {
+    setHudMessage(reason === 'user-input' ? 'DEMO STOPPED — YOU HAVE CONTROL' : 'DEMO STOPPED', 1400);
+    emitEvent('state', { ...snapshot(), demo: false, demoStopReason: reason });
+  }
+  return wasActive;
+}
+
+function waitForGuest(timeoutMs = 8000) {
+  if (guest && running) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const timer = setInterval(() => {
+      if ((guest && running) || performance.now() - start > timeoutMs) {
+        clearInterval(timer);
+        resolve(!!(guest && running));
+      }
+    }, 50);
+  });
+}
+
+async function startDemo() {
+  if (!(await waitForGuest())) throw new Error('lumentera: kernel not booted');
+  ensureAudio();
+  if (campaignComplete) {
+    await startCampaignAgain();
+  }
+  if (!started) {
+    await startGame(currentWorld);
+  }
+  if (paused) {
+    paused = false;
+    pauseEl.hidden = true;
+    last = performance.now();
+    accumulator = 0;
+  }
+  // Restart the current world/stage from a clean deterministic state so the
+  // demo is repeatable and does not inherit a half-finished manual run.
+  guest.exports.app_reset(0xC0FFEE);
+  guest.exports.app_set_world(currentWorld);
+  guest.exports.app_set_stage(currentStage);
+  demoEnabled = true;
+  demoTick = 0;
+  demoStopReason = '';
+  recording = false;
+  replayInputs = null;
+  replayIndex = 0;
+  for (const key of Object.keys(pressed)) pressed[key] = false;
+  held.left = held.right = held.jump = held.down = held.up = false;
+  started = true;
+  titleEl.hidden = true;
+  hintEl.hidden = false;
+  pauseEl.hidden = true;
+  setHudMessage('DEMO RUN', 900);
+  last = performance.now();
+  accumulator = 0;
+  eventState = snapshot();
+  emitEvent('state', { ...eventState, demo: true });
+  return snapshot();
+}
+
+function restart() {
+  if (!guest) throw new Error('lumentera: kernel not booted');
+  demoEnabled = false;
+  demoStopReason = 'restart';
+  held.left = held.right = held.jump = held.down = held.up = false;
+  for (const key of Object.keys(pressed)) pressed[key] = false;
+  resetRun();
+  setHudMessage('RUN RESTARTED', 900);
+  eventState = snapshot();
+  emitEvent('state', eventState);
+  return snapshot();
+}
+
 function resetRun() {
   for (const key of Object.keys(pressed)) pressed[key] = false;
   recording = false;
@@ -379,6 +555,7 @@ campaignEl.addEventListener('click', () => startCampaignAgain());
 
 window.addEventListener('keydown', (event) => {
   ensureAudio();
+  if (demoEnabled) stopDemo('user-input');
   const key = event.key.toLowerCase();
   if (!started) {
     if (key === 'enter') {
@@ -463,6 +640,7 @@ window.addEventListener('blur', () => {
 function touchAction(action, down) {
   if (!started) return;
   ensureAudio();
+  if (down && demoEnabled) stopDemo('user-input');
   if (action === 'left') held.left = down;
   if (action === 'right') held.right = down;
   if (action === 'jump') {
@@ -496,6 +674,7 @@ for (const button of document.querySelectorAll('#touch button')) {
 
 window.addEventListener('pointerdown', () => {
   ensureAudio();
+  if (demoEnabled) stopDemo('user-input');
   canvas.focus();
 });
 
@@ -593,6 +772,8 @@ function frame(now) {
     if (replayInputs) {
       mask = replayInputs[replayIndex];
       replayIndex += 1;
+    } else if (demoEnabled) {
+      mask = demoMask();
     } else {
       mask =
         (held.left || padHeld.left ? 1 : 0) |
@@ -610,6 +791,8 @@ function frame(now) {
     accumulator -= STEP_MS;
   }
   tickMs = performance.now() - tickStart;
+
+  checkEvents();
 
   const renderStart = performance.now();
   guest.exports.app_render();
@@ -645,11 +828,10 @@ async function boot() {
     if (!guest.exports.app_init(0xC0FFEE)) throw new Error('app_init failed');
     image = ctx.createImageData(W, H);
 
+    await loadFontAtlas(guest.exports);
     const indexResponse = await fetch('./atlas/index.json', { cache: 'no-store' });
     if (!indexResponse.ok) throw new Error(`atlas/index.json -> HTTP ${indexResponse.status}`);
     atlasIndex = await indexResponse.json();
-
-    await loadFontAtlas(guest.exports);
     await loadAtlasWorld(0);
     guest.exports.app_set_world(0);
     currentWorld = 0;
@@ -677,6 +859,7 @@ async function boot() {
       startRecording,
       stopRecording,
       startReplay,
+      control: window.lumentera ? window.lumentera.control : null,
       audio: () => ({ state: audioCtx ? audioCtx.state : 'none', muted, events: soundEvents }),
     };
     console.log('spike booted', Object.keys(guest.exports));
@@ -690,6 +873,20 @@ async function boot() {
     errorEl.hidden = false;
     errorEl.textContent = `Spike failed to boot:\n\n${error}\n\nServe the project root with tools/serve_rust.py.`;
   }
+}
+
+window.lumentera = {
+  version: 1,
+  control: {
+    getState,
+    startDemo,
+    stopDemo,
+    restart,
+  },
+};
+
+function getState() {
+  return snapshot();
 }
 
 boot();
